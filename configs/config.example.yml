@@ -244,7 +244,7 @@ protocols:
         # are sent to the air interface modem.
         queueSize: 31
         # Flag indicating whether or not network packet admission checks are ignored.
-        debugIgnPktAdmission: false
+        ignorePktAdmission: false
         # Flag indicating whether or not verbose logging is enabled.
         verbose: true
         # Flag indicating whether or not debug logging is enabled.
@@ -380,7 +380,7 @@ protocols:
         # are sent to the air interface modem.
         queueSize: 12
         # Flag indicating whether or not network packet admission checks are ignored.
-        debugIgnPktAdmission: false
+        ignorePktAdmission: false
         # Flag indicating whether or not verbose logging is enabled.
         verbose: true
         # Flag indicating whether or not debug logging is enabled.
@@ -436,7 +436,7 @@ protocols:
         # are sent to the air interface modem.
         queueSize: 31
         # Flag indicating whether or not network packet admission checks are ignored.
-        debugIgnPktAdmission: false
+        ignorePktAdmission: false
         # Flag indicating whether or not verbose logging is enabled.
         verbose: true
         # Flag indicating whether or not debug logging is enabled.

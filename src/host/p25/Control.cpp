@@ -155,7 +155,7 @@ Control::Control(bool authoritative, uint32_t nac, uint32_t callHang, uint32_t q
     m_ccNotifyActiveTG(false),
     m_disableAdjSiteBroadcast(false),
     m_notifyCC(true),
-    m_debugIgnPktAdmission(false),
+    m_ignorePktAdmission(false),
     m_ccDebug(debug),
     m_verbose(verbose),
     m_debug(debug)
@@ -178,7 +178,7 @@ Control::Control(bool authoritative, uint32_t nac, uint32_t callHang, uint32_t q
     acl::AccessControl::init(m_ridLookup, m_tidLookup);
     if (m_network != nullptr) {
         m_network->setP25RxPacketPreprocessor([this](const uint8_t* data, uint32_t length, uint32_t streamId, uint32_t rxStreamId) {
-            if (m_debugIgnPktAdmission)
+            if (m_ignorePktAdmission)
                 return network::Network::RX_PACKET_PREPROCESS_RESULT::ACCEPT;
 
             if (data == nullptr || length <= 22U)
@@ -572,9 +572,9 @@ void Control::setOptions(yaml::Node& conf, const std::string cwCallsign, const :
         LogWarning(LOG_P25, "We are configured as a dedicated trunked voice channel but, have control data enabled. Don't do this, control data for a dedicated trunked voice channel should be disabled. This can cause unintended behavior.");
     }
 
-    m_debugIgnPktAdmission = p25Protocol["debugIgnPktAdmission"].as<bool>(false);
-    if (m_debugIgnPktAdmission)
-        LogWarning(LOG_P25, "Ignoring network packet admission checks. This may cause odd behavior, proceed with caution.");
+    m_ignorePktAdmission = p25Protocol["ignorePktAdmission"].as<bool>(false);
+    if (m_ignorePktAdmission)
+        LogWarning(LOG_P25, "Ignoring network packet admission checks. You really shouldn't do this, it may cause odd behavior with network traffic, proceed with caution.");
 
     if (printOptions) {
         LogInfo("    Silence Threshold: %u (%.1f%%)", m_voice->m_silenceThreshold, float(m_voice->m_silenceThreshold) / 12.33F);
@@ -671,7 +671,7 @@ void Control::setOptions(yaml::Node& conf, const std::string cwCallsign, const :
             LogInfo("    Control Message Debug: yes");
         }
 
-        if (m_debugIgnPktAdmission) {
+        if (m_ignorePktAdmission) {
             LogInfo("    Ignore Network Packet Admission: yes");
         }
     }

@@ -118,7 +118,7 @@ Control::Control(bool authoritative, uint32_t ran, uint32_t callHang, uint32_t q
     m_netTimeout(false),
     m_dumpRCCH(dumpRCCHData),
     m_notifyCC(true),
-    m_debugIgnPktAdmission(false),
+    m_ignorePktAdmission(false),
     m_ccDebug(debug),
     m_verbose(verbose),
     m_debug(debug)
@@ -136,7 +136,7 @@ Control::Control(bool authoritative, uint32_t ran, uint32_t callHang, uint32_t q
     acl::AccessControl::init(m_ridLookup, m_tidLookup);
     if (m_network != nullptr) {
         m_network->setNXDNRxPacketPreprocessor([this](const uint8_t* data, uint32_t length, uint32_t streamId, uint32_t rxStreamId) {
-            if (m_debugIgnPktAdmission)
+            if (m_ignorePktAdmission)
                 return network::Network::RX_PACKET_PREPROCESS_RESULT::ACCEPT;
 
             if (data == nullptr || length <= 15U)
@@ -394,9 +394,9 @@ void Control::setOptions(yaml::Node& conf, const std::string cwCallsign, lookups
             uint32_t peerId, uint32_t ssrc, uint32_t streamId) { processInCallCtrl(command, dstId); });
     }
 
-    m_debugIgnPktAdmission = nxdnProtocol["debugIgnPktAdmission"].as<bool>(false);
-    if (m_debugIgnPktAdmission)
-        LogWarning(LOG_NXDN, "Ignoring network packet admission checks. This may cause odd behavior, proceed with caution.");
+    m_ignorePktAdmission = nxdnProtocol["ignorePktAdmission"].as<bool>(false);
+    if (m_ignorePktAdmission)
+        LogWarning(LOG_NXDN, "Ignoring network packet admission checks. You really shouldn't do this, it may cause odd behavior with network traffic, proceed with caution.");
 
     if (printOptions) {
         LogInfo("    Site Location ID: $%04X", m_siteData.locId());
@@ -432,7 +432,7 @@ void Control::setOptions(yaml::Node& conf, const std::string cwCallsign, lookups
             LogInfo("    Control Message Debug: yes");
         }
 
-        if (m_debugIgnPktAdmission) {
+        if (m_ignorePktAdmission) {
             LogInfo("    Ignore Network Packet Admission: yes");
         }
     }

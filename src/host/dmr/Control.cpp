@@ -77,7 +77,7 @@ Control::Control(bool authoritative, uint32_t colorCode, uint32_t callHang, uint
     m_ccRunning(false),
     m_ccHalted(false),
     m_dumpCSBKData(dumpCSBKData),
-    m_debugIgnPktAdmission(false),
+    m_ignorePktAdmission(false),
     m_verbose(verbose),
     m_debug(debug)
 {
@@ -91,7 +91,7 @@ Control::Control(bool authoritative, uint32_t colorCode, uint32_t callHang, uint
     acl::AccessControl::init(m_ridLookup, m_tidLookup);
     if (network != nullptr) {
         network->setDMRRxPacketPreprocessor([this](const uint8_t* data, uint32_t length, uint32_t streamId, uint32_t rxStreamId) {
-            if (m_debugIgnPktAdmission)
+            if (m_ignorePktAdmission)
                 return network::Network::RX_PACKET_PREPROCESS_RESULT::ACCEPT;
 
             if (data == nullptr || length <= 15U)
@@ -350,9 +350,9 @@ void Control::setOptions(yaml::Node& conf, ::lookups::VoiceChData controlChData,
     m_slot1->m_convNetGrantDemand = convNetGrantDemand;
     m_slot2->m_convNetGrantDemand = convNetGrantDemand;
 
-    m_debugIgnPktAdmission = dmrProtocol["debugIgnPktAdmission"].as<bool>(false);
-    if (m_debugIgnPktAdmission)
-        LogWarning(LOG_DMR, "Ignoring network packet admission checks. This may cause odd behavior, proceed with caution.");
+    m_ignorePktAdmission = dmrProtocol["ignorePktAdmission"].as<bool>(false);
+    if (m_ignorePktAdmission)
+        LogWarning(LOG_DMR, "Ignoring network packet admission checks. You really shouldn't do this, it may cause odd behavior with network traffic, proceed with caution.");
 
     if (printOptions) {
         if (enableTSCC) {
@@ -386,7 +386,7 @@ void Control::setOptions(yaml::Node& conf, ::lookups::VoiceChData controlChData,
         LogInfo("    Verify Registration: %s", Slot::s_verifyReg ? "yes" : "no");
         LogInfo("    Conventional Network Grant Demand: %s", convNetGrantDemand ? "yes" : "no");
 
-        if (m_debugIgnPktAdmission) {
+        if (m_ignorePktAdmission) {
             LogInfo("    Ignore Network Packet Admission: yes");
         }
     }
