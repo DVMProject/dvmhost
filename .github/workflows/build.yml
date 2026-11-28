@@ -119,10 +119,29 @@ jobs:
           name: ${{ needs.setup.outputs.APPNAME }}-${{ matrix.arch }}
           path: ${{ env.PACKAGENAME }}.tar.gz
 
+  test:
+    name: Test
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git build-essential cmake libasio-dev libssl-dev libncurses-dev
+      - name: Configure tests
+        run: cmake -S . -B build-tests -DENABLE_TESTS=1 -DENABLE_TUI_SUPPORT=0 -DWITH_ASIO=/usr -DCMAKE_BUILD_TYPE=Release
+      - name: Build tests
+        run: cmake --build build-tests --target dvmtests -j6
+      - name: Run tests
+        run: ctest --test-dir build-tests --output-on-failure
+
   create-release:
     if: ${{ github.event.inputs.create_pre_release == 'true' }}
     name: Create Release
-    needs: [setup, build]
+    needs: [setup, build, test]
     runs-on: ubuntu-22.04
     outputs:
       upload_url: ${{ steps.create_release.outputs.upload_url }}
