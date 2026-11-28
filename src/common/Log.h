@@ -817,7 +817,7 @@ template<typename ... Args>
 void Log(uint32_t level, log_internal::SourceLocation sourceLoc, const std::string& fmt, Args... args)
 {
     using namespace log_internal;
-    
+
     std::string msg;
     if (sizeof...(Args) == 0) {
         msg = fmt;
@@ -975,9 +975,19 @@ void ActivityLog(const std::string& fmt, Args... args)
 {
     using namespace log_internal;
 
-    int size_s = std::snprintf(nullptr, 0, fmt.c_str(), args...) + 1; // Extra space for '\0'
-    if (size_s <= 0) {
-        throw std::runtime_error("Error during formatting.");
+    std::string msg;
+    if (sizeof...(Args) == 0) {
+        msg = fmt;
+    } else {
+        // passing "" at the end satisfies -Wformat-security; extra args are ignored by snprintf
+        int rawSize = std::snprintf(nullptr, 0, fmt.c_str(), args..., "");
+        if (rawSize < 0) {
+            throw std::runtime_error("Error during formatting.");
+        }
+        auto size = static_cast<size_t>(rawSize) + 1;
+        auto buf = std::make_unique<char[]>(size);
+        std::snprintf(buf.get(), size, fmt.c_str(), args..., "");
+        msg.assign(buf.get(), static_cast<size_t>(rawSize));
     }
 
     int prefixLen = 0;
@@ -993,13 +1003,7 @@ void ActivityLog(const std::string& fmt, Args... args)
     prefixLen = ::sprintf(prefixBuf, "A: %04d-%02d-%02d %02d:%02d:%02d.%03lu ", 
         tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, nowMillis.tv_usec / 1000U);
 
-    auto size = static_cast<size_t>(size_s);
-    auto buf = std::make_unique<char[]>(size);
-
-    std::snprintf(buf.get(), size, fmt.c_str(), args ...);
-
     std::string prefix = std::string(prefixBuf, prefixBuf + prefixLen);
-    std::string msg = std::string(buf.get(), buf.get() + size - 1);
 
     ActivityLogInternal(std::string(prefix + msg));
 }
@@ -1017,9 +1021,19 @@ void ActivityLogEx(const char* mode, const bool sourceRf, const std::string& fmt
 {
     using namespace log_internal;
 
-    int size_s = std::snprintf(nullptr, 0, fmt.c_str(), args...) + 1; // Extra space for '\0'
-    if (size_s <= 0) {
-        throw std::runtime_error("Error during formatting.");
+    std::string msg;
+    if (sizeof...(Args) == 0) {
+        msg = fmt;
+    } else {
+        // passing "" at the end satisfies -Wformat-security; extra args are ignored by snprintf
+        int rawSize = std::snprintf(nullptr, 0, fmt.c_str(), args..., "");
+        if (rawSize < 0) {
+            throw std::runtime_error("Error during formatting.");
+        }
+        auto size = static_cast<size_t>(rawSize) + 1;
+        auto buf = std::make_unique<char[]>(size);
+        std::snprintf(buf.get(), size, fmt.c_str(), args..., "");
+        msg.assign(buf.get(), static_cast<size_t>(rawSize));
     }
 
     int prefixLen = 0;
@@ -1041,13 +1055,8 @@ void ActivityLogEx(const char* mode, const bool sourceRf, const std::string& fmt
             tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, nowMillis.tv_usec / 1000U, mode, (sourceRf) ? "RF" : "Net");
     }
 
-    auto size = static_cast<size_t>(size_s);
-    auto buf = std::make_unique<char[]>(size);
-
-    std::snprintf(buf.get(), size, fmt.c_str(), args ...);
-
-    std::string prefix = std::string(prefixBuf, prefixBuf + prefixLen);
-    std::string msg = std::string(buf.get(), buf.get() + size - 1);
+    size_t safePrefixLen = (prefixLen > 0) ? std::min(static_cast<size_t>(prefixLen), sizeof(prefixBuf) - 1) : 0;
+    std::string prefix(prefixBuf, safePrefixLen);
 
     ActivityLogInternal(std::string(prefix + msg));
 }
