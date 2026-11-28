@@ -161,6 +161,8 @@ void ThreadPool::wait()
         ::pthread_join(worker, NULL);
 #endif // defined(_WIN32)
     }
+
+    m_workers.clear();
 }
 
 // ---------------------------------------------------------------------------
