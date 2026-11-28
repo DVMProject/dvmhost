@@ -22,6 +22,7 @@
 #include "common/Log.h"
 
 #include <array>
+#include <functional>
 #include <vector>
 #include <memory>
 #include <utility>
