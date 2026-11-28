@@ -55,7 +55,7 @@ using namespace nxdn::packet;
 #define VALID_DSTID(_PCKT_STR, _PCKT, _DSTID, _SRCID, _RSN)                              \
     if (!acl::AccessControl::validateSrcId(_DSTID)) {                                   \
         LogWarning(LOG_RF, "NXDN, %s denial, RID rejection, dstId = %u", _PCKT_STR.c_str(), _DSTID); \
-        writeRF_Message_Deny(0U, _SRCID, _RSN, _PCKT);                                  \
+        if (_DSTID > 0U) writeRF_Message_Deny(0U, _SRCID, _RSN, _PCKT);                 \
         m_nxdn->m_rfState = RS_RF_REJECTED;                                             \
         return false;                                                                   \
     }
@@ -64,7 +64,7 @@ using namespace nxdn::packet;
 #define VALID_TGID(_PCKT_STR, _PCKT, _DSTID, _SRCID, _RSN)                              \
     if (!acl::AccessControl::validateTGId(_DSTID) || !acl::AccessControl::validateTGAccess(_SRCID, _DSTID)) { \
         LogWarning(LOG_RF, "NXDN, %s denial, TGID/RID admission rejection, srcId = %u, dstId = %u", _PCKT_STR.c_str(), _SRCID, _DSTID); \
-        writeRF_Message_Deny(0U, _SRCID, _RSN, _PCKT);                                  \
+        if (_DSTID > 0U) writeRF_Message_Deny(0U, _SRCID, _RSN, _PCKT);                 \
         m_nxdn->m_rfState = RS_RF_REJECTED;                                             \
         return false;                                                                   \
     }
