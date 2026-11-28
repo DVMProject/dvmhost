@@ -257,6 +257,14 @@ void HostTestHooks::dmrEnableTier3(dmr::Control& control, uint32_t channelNo, ui
     slot->setTSCC(true, dedicated);
 }
 
+/* Occupies a specific DMR payload channel and slot for a test. */
+
+bool HostTestHooks::dmrSeedGrant(dmr::Slot& slot, uint32_t channelNo, uint8_t slotNo,
+    uint32_t srcId, uint32_t dstId)
+{
+    return slot.s_affiliations->grantChSlot(dstId, srcId, slotNo, 15U, true, false, channelNo);
+}
+
 /* Gets the active DMR Tier III payload destination. */
 
 uint32_t HostTestHooks::dmrPayloadDstId(const dmr::Slot& slot) { return slot.m_tsccPayloadDstId; }

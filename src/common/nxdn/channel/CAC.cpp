@@ -99,6 +99,7 @@ const uint32_t PUNCTURE_LIST_OUT[] = {
 CAC::CAC() :
     m_ran(0U),
     m_structure(ChStructure::SR_RCCH_SINGLE),
+    m_longInbound(false),
     m_idleBusy(true),
     m_txContinuous(false),
     m_receive(true),

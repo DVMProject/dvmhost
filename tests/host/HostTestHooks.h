@@ -166,6 +166,17 @@ public:
     static void dmrEnableTier3(dmr::Control& control, uint32_t channelNo, uint8_t tsccSlot,
         bool dedicated = false);
     /**
+     * @brief Occupies a specific DMR payload channel and slot for tests.
+     * @param slot DMR slot sharing the affiliation table.
+     * @param channelNo Payload-channel number.
+     * @param slotNo Payload-channel slot number.
+     * @param srcId Source ID associated with the grant.
+     * @param dstId Destination ID associated with the grant.
+     * @return True when the payload resource is granted.
+     */
+    static bool dmrSeedGrant(dmr::Slot& slot, uint32_t channelNo, uint8_t slotNo,
+        uint32_t srcId, uint32_t dstId);
+    /**
      * @brief Gets the active Tier III payload destination for a slot.
      */
     static uint32_t dmrPayloadDstId(const dmr::Slot& slot);

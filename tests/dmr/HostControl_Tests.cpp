@@ -1309,9 +1309,11 @@ TEST_CASE("DMR FNE grant responses are rebuilt with local channel assignments",
     SECTION("allocation failure releases the FNE grant") {
         DMRHostHarness harness(false, true);
         harness.network()->activateForTest();
+        REQUIRE(harness.m_chLookup.initializeRFCh(CHANNEL_NO));
         harness.m_tidLookup.addEntry(admissionRule(DESTINATION_ID, 2U, { SOURCE_ID }));
-        HostTestHooks::dmrEnableTier3(*harness.m_control, 0U, 1U, true);
+        HostTestHooks::dmrEnableTier3(*harness.m_control, CHANNEL_NO, 1U, true);
         dmr::Slot* tscc = HostTestHooks::dmrSlot1(*harness.m_control);
+        REQUIRE(HostTestHooks::dmrSeedGrant(*tscc, CHANNEL_NO, 2U, 3001U, 4001U));
         HostTestHooks::dmrProcessNetworkGrant(*tscc, SOURCE_ID, DESTINATION_ID, true);
 
         CHECK_FALSE(HostTestHooks::dmrIsGranted(*tscc, DESTINATION_ID));
