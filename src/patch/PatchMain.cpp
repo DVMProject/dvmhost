@@ -66,12 +66,12 @@ static void sigHandler(int signum)
 void fatal(const char* msg, ...)
 {
     char buffer[400U];
-    ::memset(buffer, 0x20U, 400U);
+    ::memset(buffer, 0x00U, sizeof(buffer));
 
     va_list vl;
     va_start(vl, msg);
 
-    ::vsprintf(buffer, msg, vl);
+    ::vsnprintf(buffer, sizeof(buffer), msg, vl);
 
     va_end(vl);
 
@@ -133,7 +133,7 @@ int checkArgs(int argc, char* argv[])
             g_foreground = true;
         }
         else if (IS("-c")) {
-            if (argc-- <= 0)
+            if ((i + 1) >= argc || argv[i + 1] == nullptr)
                 usage("error: %s", "must specify the configuration file to use");
             g_iniFile = std::string(argv[++i]);
 

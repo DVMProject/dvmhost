@@ -61,11 +61,13 @@ static void sigHandler(int signum)
 void fatal(const char* msg, ...)
 {
     char buffer[400U];
-    ::memset(buffer, 0x20U, sizeof(buffer));
+    ::memset(buffer, 0x00U, sizeof(buffer));
 
     va_list vl;
     va_start(vl, msg);
-    ::vsprintf(buffer, msg, vl);
+
+    ::vsnprintf(buffer, sizeof(buffer), msg, vl);
+
     va_end(vl);
 
     ::fprintf(stderr, "%s: FATAL PANIC; %s\n", g_progExe.c_str(), buffer);
@@ -120,7 +122,7 @@ int checkArgs(int argc, char* argv[])
         } else if (IS("-f")) {
             g_foreground = true;
         } else if (IS("-c")) {
-            if (i + 1 >= argc)
+            if ((i + 1) >= argc || argv[i + 1] == nullptr)
                 usage("error: %s", "must specify the configuration file to use");
             g_iniFile = std::string(argv[++i]);
             if (g_iniFile.empty())
