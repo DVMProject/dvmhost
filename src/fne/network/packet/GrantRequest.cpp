@@ -33,6 +33,12 @@ void TrafficNetwork::PacketHandler::grantRequest(TrafficNetwork* network,
 
         // validate peer (simple validation really)
         if (connection->connected() && connection->address() == ip) {
+            // validate packet length before accessing the source ID, destination ID, slot, state, and service options fields
+            if (req->length < 22U) {
+                network->writePeerNAK(peerId, streamId, TAG_REPEATER_GRANT, NET_CONN_NAK_ILLEGAL_PACKET);
+                return;
+            }
+
             uint32_t srcId = GET_UINT24(req->buffer, 11U);                  // Source Address
             uint32_t dstId = GET_UINT24(req->buffer, 15U);                  // Destination Address
 
@@ -89,6 +95,12 @@ void TrafficNetwork::PacketHandler::grantRelease(TrafficNetwork* network, NetPac
     TrafficNetwork::PeerConnectionPtr connection = network->findPeer(peerId);
     if (peerId == 0U || connection == nullptr)
         return;
+
+    // validate packet length before accessing the source ID, destination ID, unit-to-unit, and failed fields
+    if (req->length < 22U) {
+        network->writePeerNAK(peerId, streamId, TAG_REPEATER_GRANT, NET_CONN_NAK_ILLEGAL_PACKET);
+        return;
+    }
 
     const std::string ip = udp::Socket::address(req->address);
     if (!connection->connected() || connection->address() != ip)

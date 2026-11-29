@@ -37,6 +37,12 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
             connection->lastPing(now);
 
             if (connection->connectionState() == NET_STAT_WAITING_CONFIG) {
+                // validate packet length before accessing the configuration payload
+                if (req->length < REPEATER_PCKT_HDR_LEN) {
+                    network->writePeerNAK(peerId, streamId, TAG_REPEATER_AUTH, NET_CONN_NAK_ILLEGAL_PACKET);
+                    return;
+                }
+
                 const size_t payloadLength = (size_t)(req->length - REPEATER_PCKT_HDR_LEN);
                 std::string payload((const char *)(req->buffer + REPEATER_PCKT_HDR_LEN), payloadLength);
 

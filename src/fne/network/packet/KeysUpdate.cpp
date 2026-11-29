@@ -63,7 +63,7 @@ void MetadataNetwork::PacketHandler::keysUpdate(TrafficNetwork* network, Metadat
     // update is a two-phase flow: (1) auth request frame (80 bytes), then (2) chunked PacketBuffer frames.
     if (peerId > 0 && !peerEntry.peerDefault()) {
         if (mdNetwork->m_peerKeyUpdatePkt.find(peerId) == mdNetwork->m_peerKeyUpdatePkt.end()) {
-            if (req->length < 80) {
+            if (req->length < 80U) {
                 LogError(LOG_MASTER, "PEER %u requested enc. key update, but payload length was invalid (%u bytes), no response", peerId, req->length);
                 return;
             }

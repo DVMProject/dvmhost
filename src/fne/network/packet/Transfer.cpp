@@ -60,6 +60,12 @@ void MetadataNetwork::PacketHandler::transfer(TrafficNetwork* network, MetadataN
 
                         // validate peer (simple validation really)
                         if (connection->connected() && connection->address() == ip) {
+                            if (req->length < TRANSFER_PCKT_HDR_LEN) {
+                                LogWarning(LOG_NET, "PEER %u (%s) Peer Activity Log Transfer, ignoring short data phase frame (%u bytes)", pktPeerId,
+                                    connection->identWithQualifier().c_str(), req->length);
+                                return;
+                            }
+
                             const size_t payloadLength = (size_t)(req->length - TRANSFER_PCKT_HDR_LEN);
                             std::string payload((const char *)(req->buffer + TRANSFER_PCKT_HDR_LEN), payloadLength);
 
@@ -118,6 +124,12 @@ void MetadataNetwork::PacketHandler::transfer(TrafficNetwork* network, MetadataN
 
                         // validate peer (simple validation really)
                         if (connection->connected() && connection->address() == ip) {
+                            if (req->length < TRANSFER_PCKT_HDR_LEN) {
+                                LogWarning(LOG_NET, "PEER %u (%s) Peer Diagnostic Log Transfer, ignoring short data phase frame (%u bytes)", peerId,
+                                    connection->identWithQualifier().c_str(), req->length);
+                                return;
+                            }
+
                             const size_t payloadLength = (size_t)(req->length - TRANSFER_PCKT_HDR_LEN);
                             std::string payload((const char *)(req->buffer + TRANSFER_PCKT_HDR_LEN), payloadLength);
 
@@ -147,6 +159,12 @@ void MetadataNetwork::PacketHandler::transfer(TrafficNetwork* network, MetadataN
 
                     // validate peer (simple validation really)
                     if (connection->connected() && connection->address() == ip) {
+                        if (req->length < TRANSFER_PCKT_HDR_LEN) {
+                            LogWarning(LOG_NET, "PEER %u (%s) Peer Status Transfer, ignoring short data phase frame (%u bytes)", pktPeerId,
+                                connection->identWithQualifier().c_str(), req->length);
+                            return;
+                        }
+
                         if (network->peerCount() > 0U) {
                             // attempt to repeat status traffic to SysView clients
                             for (const auto& peer : network->peersSnapshot()) {
@@ -200,13 +218,14 @@ void MetadataNetwork::PacketHandler::transfer(TrafficNetwork* network, MetadataN
 
                     std::string ip = udp::Socket::address(req->address);
 
-                    // Only authenticated console peers may publish or request patch registry state.
-                    if (req->length <= TRANSFER_PCKT_HDR_LEN) {
-                        network->writePeerNAK(pktPeerId, network->createStreamId(), TAG_TRANSFER_PATCH_STAT, NET_CONN_NAK_ILLEGAL_PACKET);
-                        break;
-                    }
-
+                    // only authenticated console peers may publish or request patch registry state.
                     if (connection->connected() && connection->address() == ip && connection->peerClass() == PEER_CONN_CLASS_CONSOLE) {
+                        if (req->length < TRANSFER_PCKT_HDR_LEN) {
+                            LogWarning(LOG_NET, "PEER %u (%s) Console Patch Status Transfer, ignoring short data phase frame (%u bytes)", pktPeerId,
+                                connection->identWithQualifier().c_str(), req->length);
+                            return;
+                        }
+
                         const size_t payloadLength = (size_t)(req->length - TRANSFER_PCKT_HDR_LEN);
                         std::string payload((const char *)(req->buffer + TRANSFER_PCKT_HDR_LEN), payloadLength);
 

@@ -64,6 +64,7 @@
 #define TAG_REPEATER_KEY        "RKEY"
 
 #define TAG_INCALL_CTRL         "ICC "
+#define TAG_KMM                 "KMM "
 
 #define TAG_TRANSFER            "TRNS"
 #define TAG_TRANSFER_ACT_LOG    "TRNSLOG"
@@ -73,6 +74,7 @@
 
 #define TAG_ANNOUNCE            "ANNC"
 #define TAG_PEER_REPLICA        "REPL"
+#define TAG_NET_TREE            "STP "
 
 #define MAX_PEER_PING_TIME      60U // 60 seconds
 

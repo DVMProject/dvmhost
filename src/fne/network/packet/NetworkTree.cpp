@@ -49,6 +49,11 @@ void MetadataNetwork::PacketHandler::networkTree(TrafficNetwork* network, Metada
             if (peerFound) {
                 // validate peer (simple validation really)
                 if (peerAuthorized) {
+                    if (req->length < 8U) {
+                        network->writePeerNAK(peerId, streamId, TAG_NET_TREE, NET_CONN_NAK_ILLEGAL_PACKET);
+                        return;
+                    }
+
                     DECLARE_UINT8_ARRAY(rawPayload, req->length);
                     ::memcpy(rawPayload, req->buffer, req->length);
 

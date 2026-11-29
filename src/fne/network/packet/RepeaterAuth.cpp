@@ -38,6 +38,12 @@ void TrafficNetwork::PacketHandler::repeaterAuth(TrafficNetwork* network,
             connection->lastPing(now);
 
             if (connection->connectionState() == NET_STAT_WAITING_AUTHORISATION) {
+                // validate packet length before accessing the authentication hash
+                if (req->length < REPEATER_PCKT_HDR_LEN + REPEATER_AUTH_HASH_LEN) {
+                    network->writePeerNAK(peerId, streamId, TAG_REPEATER_AUTH, NET_CONN_NAK_ILLEGAL_PACKET);
+                    return;
+                }
+
                 // get the hash from the frame message
                 uint8_t hash[REPEATER_AUTH_HASH_LEN];
                 ::memcpy(hash, req->buffer + REPEATER_PCKT_HDR_LEN, sizeof(hash));

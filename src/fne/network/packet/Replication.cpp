@@ -33,6 +33,13 @@ void MetadataNetwork::PacketHandler::replication(TrafficNetwork* network, Metada
             // validate peer (simple validation really)
             if (connection->connected() && connection->address() == ip && connection->peerClass() == PEER_CONN_CLASS_NEIGHBOR &&
                 connection->isReplica()) {
+                // validate packet length before accessing the compressed payload
+                if (req->length < FRAG_SIZE) {
+                    LogWarning(LOG_REPL, "PEER %u (%s) Peer Replication, Active Peer List, ignoring short data phase frame (%u bytes)", peerId,
+                        connection->identWithQualifier().c_str(), req->length);
+                    return;
+                }
+
                 DECLARE_UINT8_ARRAY(rawPayload, req->length);
                 ::memcpy(rawPayload, req->buffer, req->length);
 
@@ -116,6 +123,13 @@ void MetadataNetwork::PacketHandler::replication(TrafficNetwork* network, Metada
             // validate peer (simple validation really)
             if (connection->connected() && connection->address() == ip && connection->peerClass() == PEER_CONN_CLASS_NEIGHBOR &&
                 connection->isReplica()) {
+                // validate packet length before accessing the compressed payload
+                if (req->length < FRAG_SIZE) {
+                    LogWarning(LOG_REPL, "PEER %u (%s) Peer Replication, HA Parameters, ignoring short data phase frame (%u bytes)", peerId,
+                        connection->identWithQualifier().c_str(), req->length);
+                    return;
+                }
+
                 DECLARE_UINT8_ARRAY(rawPayload, req->length);
                 ::memcpy(rawPayload, req->buffer, req->length);
 
@@ -194,6 +208,7 @@ void MetadataNetwork::PacketHandler::replication(TrafficNetwork* network, Metada
             // validate peer (simple validation really)
             if (connection->connected() && connection->address() == ip && connection->peerClass() == PEER_CONN_CLASS_NEIGHBOR &&
                 connection->isReplica()) {
+                // validate packet length before accessing the compressed payload
                 if (req->length < FRAG_SIZE) {
                     LogWarning(LOG_REPL, "PEER %u (%s) Peer Replication, Patch Status, ignoring short data phase frame (%u bytes)", peerId,
                         connection->identWithQualifier().c_str(), req->length);
