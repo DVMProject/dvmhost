@@ -47,7 +47,7 @@ void MetadataNetwork::PacketHandler::keysInventory(TrafficNetwork* network, Meta
     // keys inventory operates differently from the rest of the network opcodes...and does not require
     // an established connection to the master, so we will not validate the peer connection state here
     if (peerId > 0 && !peerEntry.peerDefault()) {
-        if (req->length < 80U) {
+        if (req->length < 80) {
             LogError(LOG_MASTER, "PEER %u requested enc. key inventory, but payload length was invalid (%u bytes), no response", peerId, req->length);
             return;
         }

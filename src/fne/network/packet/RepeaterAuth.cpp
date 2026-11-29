@@ -39,7 +39,7 @@ void TrafficNetwork::PacketHandler::repeaterAuth(TrafficNetwork* network,
 
             if (connection->connectionState() == NET_STAT_WAITING_AUTHORISATION) {
                 // validate packet length before accessing the authentication hash
-                if (req->length < REPEATER_PCKT_HDR_LEN + REPEATER_AUTH_HASH_LEN) {
+                if (req->length < static_cast<int>(REPEATER_PCKT_HDR_LEN + REPEATER_AUTH_HASH_LEN)) {
                     network->writePeerNAK(peerId, streamId, TAG_REPEATER_AUTH, NET_CONN_NAK_ILLEGAL_PACKET);
                     return;
                 }

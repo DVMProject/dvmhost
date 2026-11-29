@@ -33,7 +33,7 @@ void TrafficNetwork::PacketHandler::inCallControl(TrafficNetwork* network,
         // validate peer (simple validation really)
         if (connection->connected() && connection->address() == ip) {
             // validate packet length before accessing the command, destination ID, and slot fields
-            if (req->length < 15U) {
+            if (req->length < 15) {
                 network->writePeerNAK(peerId, streamId, TAG_INCALL_CTRL, NET_CONN_NAK_ILLEGAL_PACKET);
                 return;
             }

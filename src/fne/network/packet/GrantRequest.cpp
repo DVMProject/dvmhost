@@ -34,7 +34,7 @@ void TrafficNetwork::PacketHandler::grantRequest(TrafficNetwork* network,
         // validate peer (simple validation really)
         if (connection->connected() && connection->address() == ip) {
             // validate packet length before accessing the source ID, destination ID, slot, state, and service options fields
-            if (req->length < 22U) {
+            if (req->length < 22) {
                 network->writePeerNAK(peerId, streamId, TAG_REPEATER_GRANT, NET_CONN_NAK_ILLEGAL_PACKET);
                 return;
             }
@@ -97,7 +97,7 @@ void TrafficNetwork::PacketHandler::grantRelease(TrafficNetwork* network, NetPac
         return;
 
     // validate packet length before accessing the source ID, destination ID, unit-to-unit, and failed fields
-    if (req->length < 22U) {
+    if (req->length < 22) {
         network->writePeerNAK(peerId, streamId, TAG_REPEATER_GRANT, NET_CONN_NAK_ILLEGAL_PACKET);
         return;
     }

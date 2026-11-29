@@ -35,7 +35,7 @@ void TrafficNetwork::PacketHandler::kekKeyRequest(TrafficNetwork* network,
         // validate peer (simple validation really)
         if (connection->connected() && connection->address() == ip) {
             // validate packet length before accessing the KMM frame
-            if (req->length < 11U + KMM_FRAME_LENGTH) {
+            if (req->length < static_cast<int>(11U + KMM_FRAME_LENGTH)) {
                 network->writePeerNAK(peerId, streamId, TAG_KMM, NET_CONN_NAK_ILLEGAL_PACKET);
                 return;
             }
