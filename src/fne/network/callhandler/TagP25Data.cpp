@@ -850,8 +850,8 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
 
                     m_network->writePeerQueue(&queue, peer.first, ssrc, { NET_FUNC::PROTOCOL, NET_SUBFUNC::PROTOCOL_SUBFUNC_P25 }, outboundPeerBuffer, len, pktSeq, streamId);
 
-                    // log the call as forwarded if it has started and the peer is not a neighbor, sysview, or replica
-                    if (callStarted && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_SYSVIEW && !conn->isReplica()) {
+                    // log the call as forwarded if it has started and the peer is not sysview
+                    if (callStarted && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
                         TrafficNetwork::MetricsLogging::logCallForwarded(m_network, streamId, peer.first);
                     }
 
