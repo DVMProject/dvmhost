@@ -25,6 +25,7 @@
 #if defined(_WIN32)
 #include "common/Clock.h"
 #else
+#include <syslog.h>
 #include <sys/time.h>
 #endif // defined(_WIN32)
 
@@ -33,8 +34,9 @@
 #endif
 
 #include <ctime>
-#include <string>
 #include <cstring>
+#include <sstream>
+#include <string>
 
 /**
  * @addtogroup logging
@@ -375,9 +377,28 @@ namespace log_stacktrace
             p.snippet = false;
             p.color_mode = backward::ColorMode::never;
 
+            std::ostringstream traceStream;
+            p.print(st, traceStream);
+            const std::string trace = traceStream.str();
+
             log_internal::LogInternal(5U, "UNRECOVERABLE FATAL ERROR!");
             if (s_foreground > 0) {
-                p.print(st, stderr);
+                ::fwrite(trace.data(), sizeof(char), trace.size(), stderr);
+                ::fflush(stderr);
+            }
+
+            if (g_useSyslog) {
+                size_t lineStart = 0U;
+                while (lineStart < trace.size()) {
+                    size_t lineEnd = trace.find('\n', lineStart);
+                    if (lineEnd == std::string::npos) {
+                        lineEnd = trace.size();
+                    }
+
+                    const size_t lineLength = lineEnd - lineStart;
+                    ::syslog(LOG_CRIT, "%.*s", static_cast<int>(lineLength), trace.data() + lineStart);
+                    lineStart = lineEnd + 1U;
+                }
             }
 
             std::string filePath = log_internal::GetLogFilePath();
@@ -386,26 +407,43 @@ namespace log_stacktrace
             time_t now;
             ::time(&now);
 
-            struct tm* tm = ::localtime(&now);
+            struct tm tmValue;
+            struct tm* tm = ::localtime_r(&now, &tmValue);
 
             char filename[200U];
-            ::sprintf(filename, "%s/%s-%04d-%02d-%02d.stacktrace.log", filePath.c_str(), fileRoot.c_str(), tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+            int filenameLen = -1;
+            if (tm != nullptr) {
+                filenameLen = ::snprintf(filename, sizeof(filename), "%s/%s-%04d-%02d-%02d.stacktrace.log", filePath.c_str(), fileRoot.c_str(),
+                    tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+            }
+
+            FILE* stacktraceFp = nullptr;
+            bool closeStacktraceFp = false;
 
             // log stack trace to a file if we're using syslog
             if (g_useSyslog) {
-                FILE* stacktraceFp = ::fopen(filename, "a+t");
-                ::fprintf(stacktraceFp, "UNRECOVERABLE FATAL ERROR!\r\n");
-                p.print(st, stacktraceFp);
-                ::fflush(stacktraceFp);
-                ::fclose(stacktraceFp);
-            } else {
-                FILE *stacktraceFp = log_internal::GetLogFile();
-                if (stacktraceFp == nullptr) {
+                if (filenameLen > 0 && static_cast<size_t>(filenameLen) < sizeof(filename)) {
                     stacktraceFp = ::fopen(filename, "a+t");
-                    ::fprintf(stacktraceFp, "UNRECOVERABLE FATAL ERROR!\r\n");
+                    closeStacktraceFp = stacktraceFp != nullptr;
                 }
-                p.print(st, stacktraceFp);
-                ::fflush(stacktraceFp);
+            } else {
+                stacktraceFp = log_internal::GetLogFile();
+                if (stacktraceFp == nullptr && filenameLen > 0 && static_cast<size_t>(filenameLen) < sizeof(filename)) {
+                    stacktraceFp = ::fopen(filename, "a+t");
+                    closeStacktraceFp = stacktraceFp != nullptr;
+                }
+            }
+
+            // A logging-path failure must not trigger a second fault and mask the original crash.
+            if (stacktraceFp == nullptr) {
+                stacktraceFp = stderr;
+            }
+
+            ::fprintf(stacktraceFp, "UNRECOVERABLE FATAL ERROR!\r\n");
+            ::fwrite(trace.data(), sizeof(char), trace.size(), stacktraceFp);
+            ::fflush(stacktraceFp);
+
+            if (closeStacktraceFp) {
                 ::fclose(stacktraceFp);
             }
 
