@@ -3332,13 +3332,21 @@ bool TrafficNetwork::writePeerQueue(udp::BufferQueue* buffers, uint32_t peerId, 
 
     PeerConnectionPtr connection = findPeer(peerId);
     if (connection != nullptr) {
+        auto recordReceiver = [&]() {
+            if (opcode.first == NET_FUNC::PROTOCOL && connection->peerClass() != PEER_CONN_CLASS_NEIGHBOR && connection->peerClass() != PEER_CONN_CLASS_SYSVIEW &&
+                !connection->isReplica()) {
+                MetricsLogging::logCallReceiver(this, streamId, peerId);
+            }
+        };
 #if defined(CATCH2_TEST_COMPILATION)
         if (m_testPeerPayloadWriteHandler) {
             m_testPeerPayloadWriteHandler(peerId, opcode, data, length);
+            recordReceiver();
             return true;
         }
         if (m_testPeerWriteHandler) {
             m_testPeerWriteHandler(peerId, opcode);
+            recordReceiver();
             return true;
         }
 #endif
@@ -3369,9 +3377,13 @@ bool TrafficNetwork::writePeerQueue(udp::BufferQueue* buffers, uint32_t peerId, 
         }
 
         if (buffers == nullptr) {
-            return m_frameQueue->write(data, length, streamId, peerId, ssrc, opcode, pktSeq, addr, addrLen);
+            bool written = m_frameQueue->write(data, length, streamId, peerId, ssrc, opcode, pktSeq, addr, addrLen);
+            if (written)
+                recordReceiver();
+            return written;
         } else {
             m_frameQueue->enqueueMessage(buffers, data, length, streamId, peerId, ssrc, opcode, pktSeq, addr, addrLen);
+            recordReceiver();
             return true;
         }
     }

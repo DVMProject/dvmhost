@@ -1531,6 +1531,13 @@ namespace network
              */
             static void logDiag(TrafficNetwork* network, uint32_t peerId, const std::string& identity, const std::string& msg);
             /**
+             * @brief Logs a peer that was forwarded protocol traffic for an active call stream.
+             * @param network Pointer to the TrafficNetwork instance.
+             * @param streamId Active call stream ID.
+             * @param peerId Receiving peer ID.
+             */
+            static void logCallReceiver(const TrafficNetwork* network, uint32_t streamId, uint32_t peerId);
+            /**
              * @brief Logs a call event.
              * @param network Pointer to the TrafficNetwork instance.
              * @param mode Call mode.
