@@ -19,7 +19,6 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -55,7 +54,6 @@ namespace {
     static const char* SQLITE_COUNTER_CALL_COLLISIONS = "total_call_collisions";
     static const char* SQLITE_COUNTER_CALL_SWITCHES = "total_call_switches";
 
-    static std::mutex callReceiverMutex;
     static std::unordered_map<const TrafficNetwork*,
         std::unordered_map<uint32_t, std::pair<std::unordered_set<uint32_t>, uint64_t>>> callReceivers;
     static uint64_t nextCallReceiverPruneNs = 0U;
@@ -70,41 +68,12 @@ namespace {
     }
 
     /**
-     * @brief Removes and returns receiving peers tracked for a completed call stream.
-     * @param network Traffic network that owns the stream.
-     * @param streamId Completed call stream ID.
-     * @param sourcePeerId Originating peer ID to exclude from the receiver set.
-     * @return Deduplicated receiving peer IDs in ascending order.
-     */
-    static std::vector<uint32_t> takeCallReceivers(const TrafficNetwork* network, uint32_t streamId, uint32_t sourcePeerId)
-    {
-        std::vector<uint32_t> receiverPeerIds;
-        std::lock_guard<std::mutex> lock(callReceiverMutex);
-        auto networkIt = callReceivers.find(network);
-        if (networkIt == callReceivers.end())
-            return receiverPeerIds;
-        auto streamIt = networkIt->second.find(streamId);
-        if (streamIt == networkIt->second.end())
-            return receiverPeerIds;
-
-        receiverPeerIds.reserve(streamIt->second.first.size());
-        for (uint32_t receiverPeerId : streamIt->second.first) {
-            if (receiverPeerId != 0U && receiverPeerId != sourcePeerId)
-                receiverPeerIds.push_back(receiverPeerId);
-        }
-        networkIt->second.erase(streamIt);
-        if (networkIt->second.empty())
-            callReceivers.erase(networkIt);
-        std::sort(receiverPeerIds.begin(), receiverPeerIds.end());
-        return receiverPeerIds;
-    }
-
-    /**
      * @brief Types of metric events.
      */
     enum class MetricEventType {
         ACTIVITY,
         DIAG,
+        CALL_RECEIVER_EVENT,
         CALL_EVENT,
         CALL_ERROR_EVENT,
         CALL_COLLISION_EVENT,
@@ -122,6 +91,7 @@ namespace {
      */
     struct MetricEvent {
         MetricEventType type;
+        const TrafficNetwork* network;
         uint64_t tsNs;
         uint32_t peerId;
         uint32_t streamId;
@@ -139,8 +109,6 @@ namespace {
         std::string rawDescription;
         std::string counterKey;
         uint64_t counterValue;
-        std::vector<uint32_t> receiverPeerIds;
-
         uint32_t rxPeerId;
         uint32_t rxStreamId;
         uint32_t rxSrcId;
@@ -153,6 +121,7 @@ namespace {
          */
         MetricEvent() :
             type(MetricEventType::ACTIVITY),
+            network(nullptr),
             tsNs(0U),
             peerId(0U),
             streamId(0U),
@@ -510,6 +479,35 @@ namespace {
                 return false;
             return execStepAndReset(stmt);
 
+        case MetricEventType::CALL_RECEIVER_EVENT:
+            if (e.network == nullptr || e.streamId == 0U || e.peerId == 0U)
+                return true;
+
+            if (nextCallReceiverPruneNs == 0U || e.tsNs >= nextCallReceiverPruneNs) {
+                uint64_t cutoff = e.tsNs > CALL_RECEIVER_TRACKING_WINDOW_NS ?
+                    e.tsNs - CALL_RECEIVER_TRACKING_WINDOW_NS : 0U;
+                for (auto networkIt = callReceivers.begin(); networkIt != callReceivers.end();) {
+                    for (auto streamIt = networkIt->second.begin(); streamIt != networkIt->second.end();) {
+                        if (streamIt->second.second < cutoff)
+                            streamIt = networkIt->second.erase(streamIt);
+                        else
+                            ++streamIt;
+                    }
+                    if (networkIt->second.empty())
+                        networkIt = callReceivers.erase(networkIt);
+                    else
+                        ++networkIt;
+                }
+                nextCallReceiverPruneNs = e.tsNs + NS_PER_MINUTE;
+            }
+
+            {
+                auto& receiverState = callReceivers[e.network][e.streamId];
+                receiverState.first.insert(e.peerId);
+                receiverState.second = e.tsNs;
+            }
+            return true;
+
         case MetricEventType::CALL_EVENT:
             stmt = stmts.callEvent;
             if (stmt == nullptr) return false;
@@ -537,13 +535,33 @@ namespace {
             if (!execStepAndReset(stmt))
                 return false;
 
-            if (!e.receiverPeerIds.empty()) {
+            {
+                std::vector<uint32_t> receiverPeerIds;
+                auto networkIt = callReceivers.find(e.network);
+                if (networkIt != callReceivers.end()) {
+                    auto streamIt = networkIt->second.find(e.streamId);
+                    if (streamIt != networkIt->second.end()) {
+                        receiverPeerIds.reserve(streamIt->second.first.size());
+                        for (uint32_t receiverPeerId : streamIt->second.first) {
+                            if (receiverPeerId != 0U && receiverPeerId != e.peerId)
+                                receiverPeerIds.push_back(receiverPeerId);
+                        }
+                        networkIt->second.erase(streamIt);
+                        if (networkIt->second.empty())
+                            callReceivers.erase(networkIt);
+                        std::sort(receiverPeerIds.begin(), receiverPeerIds.end());
+                    }
+                }
+
+                if (receiverPeerIds.empty())
+                    return true;
+
                 sqlite3_int64 callEventId = sqlite3_last_insert_rowid(sqlite3_db_handle(stmt));
                 sqlite3_stmt* receiverStmt = stmts.callEventReceiver;
                 if (receiverStmt == nullptr)
                     return false;
 
-                for (uint32_t receiverPeerId : e.receiverPeerIds) {
+                for (uint32_t receiverPeerId : receiverPeerIds) {
                     if (sqlite3_bind_int64(receiverStmt, 1, callEventId) != SQLITE_OK)
                         return false;
                     if (sqlite3_bind_int(receiverStmt, 2, (int)receiverPeerId) != SQLITE_OK)
@@ -786,7 +804,7 @@ namespace {
      * @param network Pointer to the TrafficNetwork instance.
      * @param event The metric event to enqueue.
      */
-    static void enqueueSQLiteMetric(TrafficNetwork* network, MetricEvent&& event)
+    static void enqueueSQLiteMetric(const TrafficNetwork* network, MetricEvent&& event)
     {
         if (network == nullptr)
             return;
@@ -1253,29 +1271,15 @@ void TrafficNetwork::MetricsLogging::logCallReceiver(const TrafficNetwork* netwo
         return;
     }
 
-    uint64_t now = nowNs();
-    std::lock_guard<std::mutex> lock(callReceiverMutex);
-
-    if (nextCallReceiverPruneNs == 0U || now >= nextCallReceiverPruneNs) {
-        uint64_t cutoff = now > CALL_RECEIVER_TRACKING_WINDOW_NS ? now - CALL_RECEIVER_TRACKING_WINDOW_NS : 0U;
-        for (auto networkIt = callReceivers.begin(); networkIt != callReceivers.end();) {
-            for (auto streamIt = networkIt->second.begin(); streamIt != networkIt->second.end();) {
-                if (streamIt->second.second < cutoff)
-                    streamIt = networkIt->second.erase(streamIt);
-                else
-                    ++streamIt;
-            }
-            if (networkIt->second.empty())
-                networkIt = callReceivers.erase(networkIt);
-            else
-                ++networkIt;
-        }
-        nextCallReceiverPruneNs = now + NS_PER_MINUTE;
+    if (network->m_enableSQLite && network->m_sqliteDB != nullptr) {
+        MetricEvent e;
+        e.type = MetricEventType::CALL_RECEIVER_EVENT;
+        e.network = network;
+        e.tsNs = nowNs();
+        e.streamId = streamId;
+        e.peerId = peerId;
+        enqueueSQLiteMetric(network, std::move(e));
     }
-
-    auto& state = callReceivers[network][streamId];
-    state.first.insert(peerId);
-    state.second = now;
 }
 
 /* Logs a call event. */
@@ -1304,6 +1308,7 @@ void TrafficNetwork::MetricsLogging::logCallEvent(TrafficNetwork* network, const
     if (network->m_enableSQLite && network->m_sqliteDB != nullptr) {
         MetricEvent e;
         e.type = MetricEventType::CALL_EVENT;
+        e.network = network;
         e.tsNs = ts;
         e.peerId = peerId;
         e.streamId = streamId;
@@ -1311,7 +1316,6 @@ void TrafficNetwork::MetricsLogging::logCallEvent(TrafficNetwork* network, const
         e.dstId = dstId;
         e.durationMs = durationMs;
         e.mode = (mode != nullptr) ? std::string(mode) : std::string("unknown");
-        e.receiverPeerIds = takeCallReceivers(network, streamId, peerId);
         enqueueSQLiteMetric(network, std::move(e));
     }
 }
@@ -1343,6 +1347,7 @@ void TrafficNetwork::MetricsLogging::logCallEvent(TrafficNetwork* network, const
     if (network->m_enableSQLite && network->m_sqliteDB != nullptr) {
         MetricEvent e;
         e.type = MetricEventType::CALL_EVENT;
+        e.network = network;
         e.tsNs = ts;
         e.peerId = peerId;
         e.streamId = streamId;
@@ -1352,7 +1357,6 @@ void TrafficNetwork::MetricsLogging::logCallEvent(TrafficNetwork* network, const
         e.mode = (mode != nullptr) ? std::string(mode) : std::string("unknown");
         e.hasSlot = true;
         e.slotNo = slotNo;
-        e.receiverPeerIds = takeCallReceivers(network, streamId, peerId);
         enqueueSQLiteMetric(network, std::move(e));
     }
 }
