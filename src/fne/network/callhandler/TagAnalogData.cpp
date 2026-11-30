@@ -199,6 +199,8 @@ bool TagAnalogData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
             }
         }
 
+        bool callStarted = false;
+
         // is this a new call stream?
         if (frameType == AudioFrameType::VOICE_START) {
             if (srcId == 0U && dstId == 0U) {
@@ -218,6 +220,8 @@ bool TagAnalogData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
 
                 // is the call being taken over?
                 if (status.callTakeover) {
+                    callStarted = true;
+
                     LogInfoEx((fromUpstream) ? LOG_PEER : LOG_MASTER, "Analog, Call Source Switched (Takeover), peer = %u, ssrc = %u, srcId = %u, dstId = %u, streamId = %u, rxPeer = %u, rxSrcId = %u, rxDstId = %u, rxStreamId = %u, fromUpstream = %u",
                         peerId, ssrc, srcId, dstId, streamId, status.peerId, status.srcId, status.dstId, status.streamId, fromUpstream);
 
@@ -234,6 +238,7 @@ bool TagAnalogData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
                 }
 
                 if (streamId != status.streamId) {
+                    callStarted = true;
                     if (status.srcId != 0U && status.srcId != srcId) {
                         bool hasCallPriority = false;
 
@@ -340,6 +345,8 @@ bool TagAnalogData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
                 m_rejectedCallStreams[dstId].clear();
                 m_rejectedCallStreams.unlock();
 
+                callStarted = true;
+
                 if (!tg.config().parrot()) {
                     TrafficNetwork::MetricsLogging::incrementCallsProcessed(m_network);
                     TrafficNetwork::MetricsLogging::incrementActiveCalls(m_network);
@@ -419,6 +426,12 @@ bool TagAnalogData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
                     routeRewrite(outboundPeerBuffer, peer.first, dstId);
 
                     m_network->writePeerQueue(&queue, peer.first, ssrc, { NET_FUNC::PROTOCOL, NET_SUBFUNC::PROTOCOL_SUBFUNC_ANALOG }, outboundPeerBuffer, len, pktSeq, streamId);
+
+                    // log the call as forwarded if it has started and the peer is not a neighbor, sysview, or replica
+                    if (callStarted && peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW && !peer.second->isReplica()) {
+                        TrafficNetwork::MetricsLogging::logCallForwarded(m_network, streamId, peer.first);
+                    }
+
                     if (m_debug) {
                         LogDebugEx(LOG_ANALOG, "TagAnalogData::processFrame()", "Master, ssrc = %u, srcPeer = %u, dstPeer = %u, seqNo = %u, srcId = %u, dstId = %u, len = %u, pktSeq = %u, stream = %u, fromUpstream = %u", 
                             ssrc, peerId, peer.first, seqNo, srcId, dstId, len, pktSeq, streamId, fromUpstream);

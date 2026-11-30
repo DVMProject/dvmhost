@@ -178,6 +178,8 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
 
     uint8_t frameLength = buffer[23U];
 
+    bool callStarted = false;
+
     if (!m_network->validateP25FrameLength(frameLength, len, duid))
         return false;
 
@@ -473,6 +475,8 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
 
                     // is the call being taken over?
                     if (status.callTakeover) {
+                        callStarted = true;
+
                         LogInfoEx((fromUpstream) ? LOG_PEER : LOG_MASTER, "P25, Call Source Switched (Takeover), peer = %u, ssrc = %u, sysId = $%03X, netId = $%05X, srcId = %u, dstId = %u, streamId = %u, rxPeer = %u, rxSsrc = %u, rxSrcId = %u, rxDstId = %u, rxStreamId = %u, fromUpstream = %u",
                             peerId, ssrc, sysId, netId, srcId, dstId, streamId, status.peerId, status.ssrc, status.srcId, status.dstId, status.streamId, fromUpstream);
 
@@ -489,6 +493,8 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     }
 
                     if (streamId != status.streamId && ((duid != DUID::TDU) && (duid != DUID::TDULC))) {
+                        callStarted = true;
+
                         // perform TG switch over -- this can happen in special conditions where a TG may rapidly switch
                         // from one source to another (primarily from bridge resources)
                         if (switchOver) {
@@ -616,6 +622,8 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     m_rejectedCallStreams.lock(false);
                     m_rejectedCallStreams[dstId].clear();
                     m_rejectedCallStreams.unlock();
+
+                    callStarted = true;
 
                     if (!tg.config().parrot()) {
                         TrafficNetwork::MetricsLogging::incrementActiveCalls(m_network);
@@ -841,6 +849,12 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     }
 
                     m_network->writePeerQueue(&queue, peer.first, ssrc, { NET_FUNC::PROTOCOL, NET_SUBFUNC::PROTOCOL_SUBFUNC_P25 }, outboundPeerBuffer, len, pktSeq, streamId);
+
+                    // log the call as forwarded if it has started and the peer is not a neighbor, sysview, or replica
+                    if (callStarted && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_SYSVIEW && !conn->isReplica()) {
+                        TrafficNetwork::MetricsLogging::logCallForwarded(m_network, streamId, peer.first);
+                    }
+
                     if (m_debug) {
                         LogDebugEx(LOG_P25, "TagP25Data::processFrame()", "Master, ssrc = %u, srcPeer = %u, dstPeer = %u, duid = $%02X, lco = $%02X, MFId = $%02X, srcId = %u, dstId = %u, len = %u, pktSeq = %u, streamId = %u, fromUpstream = %u, pci = %u, ncpr = %u", 
                             ssrc, peerId, peer.first, duid, lco, MFId, srcId, dstId, len, pktSeq, streamId, fromUpstream, privateCallInProgress, noConnectedPeerRepeat);

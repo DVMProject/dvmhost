@@ -340,6 +340,8 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
             }
         }
 
+        bool callStarted = false;
+
         // is this a new call stream?
         if (dataSync && (dataType == DataType::VOICE_LC_HEADER)) {
             if (srcId == 0U && dstId == 0U) {
@@ -361,6 +363,8 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
 
                 // is the call being taken over?
                 if (status.callTakeover) {
+                    callStarted = true;
+
                     LogInfoEx((fromUpstream) ? LOG_PEER : LOG_MASTER, "DMR, Call Source Switched (Takeover), peer = %u, ssrc = %u, srcId = %u, dstId = %u, slotNo = %u, streamId = %u, rxPeer = %u, rxSrcId = %u, rxDstId = %u, rxSlotNo = %u, rxStreamId = %u, fromUpstream = %u",
                         peerId, ssrc, srcId, dstId, slotNo, streamId, status.peerId, status.srcId, status.dstId, status.slotNo, status.streamId, fromUpstream);
 
@@ -377,6 +381,8 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                 }
 
                 if (streamId != status.streamId) {
+                    callStarted = true;
+
                     // perform TG switch over -- this can happen in special conditions where a TG may rapidly switch
                     // from one source to another (primarily from bridge resources)
                     if (switchOver && status.slotNo == slotNo) {
@@ -506,6 +512,8 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                 m_rejectedCallStreams.lock(false);
                 m_rejectedCallStreams[dstId].clear();
                 m_rejectedCallStreams.unlock();
+
+                callStarted = true;
 
                 if (!tg.config().parrot()) {
                     TrafficNetwork::MetricsLogging::incrementActiveCalls(m_network);
@@ -690,6 +698,12 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     routeRewrite(outboundPeerBuffer, peer.first, dmrData, dataType, dstId, slotNo);
 
                     m_network->writePeerQueue(&queue, peer.first, ssrc, { NET_FUNC::PROTOCOL, NET_SUBFUNC::PROTOCOL_SUBFUNC_DMR }, outboundPeerBuffer, len, pktSeq, streamId);
+
+                    // log the call as forwarded if it has started and the peer is not a neighbor, sysview, or replica
+                    if (callStarted && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_SYSVIEW && !conn->isReplica()) {
+                        TrafficNetwork::MetricsLogging::logCallForwarded(m_network, streamId, peer.first);
+                    }
+
                     if (m_debug) {
                         LogDebugEx(LOG_DMR, "TagDMRData::processFrame()", "Master, ssrc = %u, srcPeer = %u, dstPeer = %u, seqNo = %u, srcId = %u, dstId = %u, flco = $%02X, slotNo = %u, len = %u, pktSeq = %u, stream = %u, fromUpstream = %u, pci = %u, ncpr = %u", 
                             ssrc, peerId, peer.first, seqNo, srcId, dstId, flco, slotNo, len, pktSeq, streamId, fromUpstream, privateCallInProgress, noConnectedPeerRepeat);
