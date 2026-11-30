@@ -3332,21 +3332,24 @@ bool TrafficNetwork::writePeerQueue(udp::BufferQueue* buffers, uint32_t peerId, 
 
     PeerConnectionPtr connection = findPeer(peerId);
     if (connection != nullptr) {
-        auto recordReceiver = [&]() {
+        // Lambda to log call forwarded events for the current peer and stream. This helps track when a call is forwarded to another peer.
+        // It specifically checks the opcode and the peer class to determine if a call forwarded event should be logged.
+        auto logCallForwarded = [&]() {
             if (opcode.first == NET_FUNC::PROTOCOL && connection->peerClass() != PEER_CONN_CLASS_NEIGHBOR && connection->peerClass() != PEER_CONN_CLASS_SYSVIEW &&
                 !connection->isReplica()) {
-                MetricsLogging::logCallReceiver(this, streamId, peerId);
+                MetricsLogging::logCallForwarded(this, streamId, peerId);
             }
         };
+
 #if defined(CATCH2_TEST_COMPILATION)
         if (m_testPeerPayloadWriteHandler) {
             m_testPeerPayloadWriteHandler(peerId, opcode, data, length);
-            recordReceiver();
+            logCallForwarded();
             return true;
         }
         if (m_testPeerWriteHandler) {
             m_testPeerWriteHandler(peerId, opcode);
-            recordReceiver();
+            logCallForwarded();
             return true;
         }
 #endif
@@ -3379,11 +3382,11 @@ bool TrafficNetwork::writePeerQueue(udp::BufferQueue* buffers, uint32_t peerId, 
         if (buffers == nullptr) {
             bool written = m_frameQueue->write(data, length, streamId, peerId, ssrc, opcode, pktSeq, addr, addrLen);
             if (written)
-                recordReceiver();
+                logCallForwarded();
             return written;
         } else {
             m_frameQueue->enqueueMessage(buffers, data, length, streamId, peerId, ssrc, opcode, pktSeq, addr, addrLen);
-            recordReceiver();
+            logCallForwarded();
             return true;
         }
     }

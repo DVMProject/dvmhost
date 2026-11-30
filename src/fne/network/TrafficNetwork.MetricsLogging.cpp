@@ -38,7 +38,7 @@ using namespace network;
 static const uint64_t NS_PER_SECOND = 1000000000ULL;
 static const uint64_t NS_PER_MINUTE = 60ULL * NS_PER_SECOND;
 static const uint64_t NS_PER_DAY = 86400ULL * NS_PER_SECOND;
-static const uint64_t CALL_RECEIVER_TRACKING_WINDOW_NS = 2ULL * 60ULL * NS_PER_MINUTE;
+static const uint64_t CALL_FORWARDED_TRACKING_WINDOW_NS = 2ULL * 60ULL * NS_PER_MINUTE;
 
 // ---------------------------------------------------------------------------
 //  Static Class Members
@@ -54,9 +54,8 @@ namespace {
     static const char* SQLITE_COUNTER_CALL_COLLISIONS = "total_call_collisions";
     static const char* SQLITE_COUNTER_CALL_SWITCHES = "total_call_switches";
 
-    static std::unordered_map<const TrafficNetwork*,
-        std::unordered_map<uint32_t, std::pair<std::unordered_set<uint32_t>, uint64_t>>> callReceivers;
-    static uint64_t nextCallReceiverPruneNs = 0U;
+    static std::unordered_map<const TrafficNetwork*, std::unordered_map<uint32_t, std::pair<std::unordered_set<uint32_t>, uint64_t>>> callForwardedPeers;
+    static uint64_t nextCallForwardedPruneNs = 0U;
 
     /**
      * @brief Get the current time in nanoseconds since the epoch.
@@ -73,7 +72,7 @@ namespace {
     enum class MetricEventType {
         ACTIVITY,
         DIAG,
-        CALL_RECEIVER_EVENT,
+        CALL_FORWARDED_EVENT,
         CALL_EVENT,
         CALL_ERROR_EVENT,
         CALL_COLLISION_EVENT,
@@ -154,7 +153,7 @@ namespace {
         sqlite3_stmt* activity;
         sqlite3_stmt* diag;
         sqlite3_stmt* callEvent;
-        sqlite3_stmt* callEventReceiver;
+        sqlite3_stmt* callEventForwarded;
         sqlite3_stmt* callErrorEvent;
         sqlite3_stmt* callCollisionEvent;
         sqlite3_stmt* tsbkEvent;
@@ -168,7 +167,7 @@ namespace {
             activity(nullptr),
             diag(nullptr),
             callEvent(nullptr),
-            callEventReceiver(nullptr),
+            callEventForwarded(nullptr),
             callErrorEvent(nullptr),
             callCollisionEvent(nullptr),
             tsbkEvent(nullptr),
@@ -350,9 +349,9 @@ namespace {
             sqlite3_finalize(stmts.callEvent);
             stmts.callEvent = nullptr;
         }
-        if (stmts.callEventReceiver != nullptr) {
-            sqlite3_finalize(stmts.callEventReceiver);
-            stmts.callEventReceiver = nullptr;
+        if (stmts.callEventForwarded != nullptr) {
+            sqlite3_finalize(stmts.callEventForwarded);
+            stmts.callEventForwarded = nullptr;
         }
         if (stmts.callErrorEvent != nullptr) {
             sqlite3_finalize(stmts.callErrorEvent);
@@ -408,7 +407,7 @@ namespace {
             return false;
         if (!prepareStatement(db, "INSERT INTO call_event(ts_ns, peer_id, mode, stream_id, src_id, dst_id, duration_ms, slot) VALUES(?, ?, ?, ?, ?, ?, ?, ?);", &stmts.callEvent))
             return false;
-        if (!prepareStatement(db, "INSERT INTO call_event_receiver(call_event_id, peer_id) VALUES(?, ?);", &stmts.callEventReceiver))
+        if (!prepareStatement(db, "INSERT INTO call_event_forwarded(call_event_id, peer_id) VALUES(?, ?);", &stmts.callEventForwarded))
             return false;
         if (!prepareStatement(db, "INSERT INTO call_error_event(ts_ns, peer_id, stream_id, src_id, dst_id, message, slot) VALUES(?, ?, ?, ?, ?, ?, ?);", &stmts.callErrorEvent))
             return false;
@@ -479,14 +478,14 @@ namespace {
                 return false;
             return execStepAndReset(stmt);
 
-        case MetricEventType::CALL_RECEIVER_EVENT:
+        case MetricEventType::CALL_FORWARDED_EVENT:
             if (e.network == nullptr || e.streamId == 0U || e.peerId == 0U)
                 return true;
 
-            if (nextCallReceiverPruneNs == 0U || e.tsNs >= nextCallReceiverPruneNs) {
-                uint64_t cutoff = e.tsNs > CALL_RECEIVER_TRACKING_WINDOW_NS ?
-                    e.tsNs - CALL_RECEIVER_TRACKING_WINDOW_NS : 0U;
-                for (auto networkIt = callReceivers.begin(); networkIt != callReceivers.end();) {
+            if (nextCallForwardedPruneNs == 0U || e.tsNs >= nextCallForwardedPruneNs) {
+                uint64_t cutoff = e.tsNs > CALL_FORWARDED_TRACKING_WINDOW_NS ?
+                    e.tsNs - CALL_FORWARDED_TRACKING_WINDOW_NS : 0U;
+                for (auto networkIt = callForwardedPeers.begin(); networkIt != callForwardedPeers.end();) {
                     for (auto streamIt = networkIt->second.begin(); streamIt != networkIt->second.end();) {
                         if (streamIt->second.second < cutoff)
                             streamIt = networkIt->second.erase(streamIt);
@@ -494,17 +493,17 @@ namespace {
                             ++streamIt;
                     }
                     if (networkIt->second.empty())
-                        networkIt = callReceivers.erase(networkIt);
+                        networkIt = callForwardedPeers.erase(networkIt);
                     else
                         ++networkIt;
                 }
-                nextCallReceiverPruneNs = e.tsNs + NS_PER_MINUTE;
+                nextCallForwardedPruneNs = e.tsNs + NS_PER_MINUTE;
             }
 
             {
-                auto& receiverState = callReceivers[e.network][e.streamId];
-                receiverState.first.insert(e.peerId);
-                receiverState.second = e.tsNs;
+                auto& forwardedState = callForwardedPeers[e.network][e.streamId];
+                forwardedState.first.insert(e.peerId);
+                forwardedState.second = e.tsNs;
             }
             return true;
 
@@ -536,37 +535,37 @@ namespace {
                 return false;
 
             {
-                std::vector<uint32_t> receiverPeerIds;
-                auto networkIt = callReceivers.find(e.network);
-                if (networkIt != callReceivers.end()) {
+                std::vector<uint32_t> forwardedPeerIds;
+                auto networkIt = callForwardedPeers.find(e.network);
+                if (networkIt != callForwardedPeers.end()) {
                     auto streamIt = networkIt->second.find(e.streamId);
                     if (streamIt != networkIt->second.end()) {
-                        receiverPeerIds.reserve(streamIt->second.first.size());
-                        for (uint32_t receiverPeerId : streamIt->second.first) {
-                            if (receiverPeerId != 0U && receiverPeerId != e.peerId)
-                                receiverPeerIds.push_back(receiverPeerId);
+                        forwardedPeerIds.reserve(streamIt->second.first.size());
+                        for (uint32_t forwardedPeerId : streamIt->second.first) {
+                            if (forwardedPeerId != 0U && forwardedPeerId != e.peerId)
+                                forwardedPeerIds.push_back(forwardedPeerId);
                         }
                         networkIt->second.erase(streamIt);
                         if (networkIt->second.empty())
-                            callReceivers.erase(networkIt);
-                        std::sort(receiverPeerIds.begin(), receiverPeerIds.end());
+                            callForwardedPeers.erase(networkIt);
+                        std::sort(forwardedPeerIds.begin(), forwardedPeerIds.end());
                     }
                 }
 
-                if (receiverPeerIds.empty())
+                if (forwardedPeerIds.empty())
                     return true;
 
                 sqlite3_int64 callEventId = sqlite3_last_insert_rowid(sqlite3_db_handle(stmt));
-                sqlite3_stmt* receiverStmt = stmts.callEventReceiver;
-                if (receiverStmt == nullptr)
+                sqlite3_stmt* forwardedStmt = stmts.callEventForwarded;
+                if (forwardedStmt == nullptr)
                     return false;
 
-                for (uint32_t receiverPeerId : receiverPeerIds) {
-                    if (sqlite3_bind_int64(receiverStmt, 1, callEventId) != SQLITE_OK)
+                for (uint32_t forwardedPeerId : forwardedPeerIds) {
+                    if (sqlite3_bind_int64(forwardedStmt, 1, callEventId) != SQLITE_OK)
                         return false;
-                    if (sqlite3_bind_int(receiverStmt, 2, (int)receiverPeerId) != SQLITE_OK)
+                    if (sqlite3_bind_int(forwardedStmt, 2, (int)forwardedPeerId) != SQLITE_OK)
                         return false;
-                    if (!execStepAndReset(receiverStmt))
+                    if (!execStepAndReset(forwardedStmt))
                         return false;
                 }
             }
@@ -1264,22 +1263,20 @@ void TrafficNetwork::MetricsLogging::logDiag(TrafficNetwork* network, uint32_t p
 
 /* Logs a peer that was forwarded protocol traffic for an active call stream. */
 
-void TrafficNetwork::MetricsLogging::logCallReceiver(const TrafficNetwork* network, uint32_t streamId, uint32_t peerId)
+void TrafficNetwork::MetricsLogging::logCallForwarded(const TrafficNetwork* network, uint32_t streamId, uint32_t peerId)
 {
     if (network == nullptr || !network->m_enableMetrics || !network->m_enableSQLite || network->m_sqliteDB == nullptr ||
         streamId == 0U || peerId == 0U) {
         return;
     }
 
-    if (network->m_enableSQLite && network->m_sqliteDB != nullptr) {
-        MetricEvent e;
-        e.type = MetricEventType::CALL_RECEIVER_EVENT;
-        e.network = network;
-        e.tsNs = nowNs();
-        e.streamId = streamId;
-        e.peerId = peerId;
-        enqueueSQLiteMetric(network, std::move(e));
-    }
+    MetricEvent e;
+    e.type = MetricEventType::CALL_FORWARDED_EVENT;
+    e.network = network;
+    e.tsNs = nowNs();
+    e.streamId = streamId;
+    e.peerId = peerId;
+    enqueueSQLiteMetric(network, std::move(e));
 }
 
 /* Logs a call event. */
@@ -1694,14 +1691,14 @@ R"(CREATE TABLE IF NOT EXISTS call_event (
             "CREATE INDEX IF NOT EXISTS idx_call_event_dst_time ON call_event(dst_id, ts_ns);",
             "CREATE INDEX IF NOT EXISTS idx_call_event_stream ON call_event(stream_id);",
 
-            // Receiving peers for completed calls; parent retention deletion cascades to these rows
-R"(CREATE TABLE IF NOT EXISTS call_event_receiver (
+            // Peers to which calls were forwarded; parent retention deletion cascades to these rows
+R"(CREATE TABLE IF NOT EXISTS call_event_forwarded (
     call_event_id INTEGER NOT NULL,
     peer_id INTEGER NOT NULL,
     PRIMARY KEY (call_event_id, peer_id),
     FOREIGN KEY (call_event_id) REFERENCES call_event(id) ON DELETE CASCADE
 );)",
-            "CREATE INDEX IF NOT EXISTS idx_call_event_receiver_peer ON call_event_receiver(peer_id, call_event_id);",
+            "CREATE INDEX IF NOT EXISTS idx_call_event_forwarded_peer ON call_event_forwarded(peer_id, call_event_id);",
 
             // Call error event table and indexes
 R"(CREATE TABLE IF NOT EXISTS call_error_event (
