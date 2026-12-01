@@ -535,6 +535,8 @@ void TrafficNetwork::setOptions(yaml::Node& conf, bool printOptions)
         LogInfo("    DMR Network Id: $%05X", m_systemDMRNetId);
         LogInfo("    P25 Network Id: $%05X", m_systemNetId);
 
+        LogInfo("    Verify Peer System Identity: %s", m_verifyPeerSystem ? "yes" : "no");
+
         LogInfo("    Log Traffic Denials: %s", m_logDenials ? "yes" : "no");
         LogInfo("    Log Upstream Call Start/End Events: %s", m_logUpstreamCallStartEnd ? "yes" : "no");
         LogInfo("    Maximum Permitted Connections: %u", m_softConnLimit);
