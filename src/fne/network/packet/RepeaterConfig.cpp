@@ -100,6 +100,18 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                             LogInfoEx(LOG_MASTER, "PEER %u >> Software Version [%s]", peerId, software.c_str());
                         }
 
+                        uint16_t dmrNetId = 1U;
+                        uint32_t netId = p25::defines::WACN_STD_DEFAULT;
+                        uint32_t sysId = 1U;
+
+                        if (peerConfig["channel"].is<json::object>()) {
+                            json::object channel = peerConfig["channel"].get<json::object>();
+                            dmrNetId = channel["dmrNetId"].getDefault<uint16_t>(dmrNetId);
+                            netId = channel["netId"].getDefault<uint32_t>(netId);
+                            sysId = channel["sysId"].getDefault<uint32_t>(sysId);
+                            LogInfoEx(LOG_MASTER, "PEER %u >> DMR Network ID [$%04X], Network ID [$%05X], System ID [$%03X]", peerId, dmrNetId, netId, sysId);
+                        }
+
                         /*
                         ** bryanb: this is support for older configuration structs, newer peers should
                         **  send the peerClass value
@@ -166,6 +178,29 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                                     LogInfoEx(LOG_MASTER, "PEER %u >> Conventional Peer", peerId);
                                 else
                                     LogInfoEx(LOG_MASTER, "PEER %u >> Standard Peer", peerId);
+
+                                if (network->m_verifyPeerSystem) {
+                                    if (dmrNetId != network->m_systemDMRNetId) {
+                                        LogWarning(LOG_MASTER, "PEER %u DMR Network ID mismatch (expected $%05X, got $%05X), dropping connection", peerId, network->m_systemDMRNetId, dmrNetId);
+                                        network->writePeerNAK(peerId, TAG_REPEATER_AUTH, NET_CONN_NAK_INVALID_CONFIG_DATA, req->address, req->addrLen);
+                                        network->disconnectPeer(peerId, connection);
+                                        return;
+                                    }
+
+                                    if (netId != network->m_systemNetId) {
+                                        LogWarning(LOG_MASTER, "PEER %u Network ID mismatch (expected $%05X, got $%05X), dropping connection", peerId, network->m_systemNetId, netId);
+                                        network->writePeerNAK(peerId, TAG_REPEATER_AUTH, NET_CONN_NAK_INVALID_CONFIG_DATA, req->address, req->addrLen);
+                                        network->disconnectPeer(peerId, connection);
+                                        return;
+                                    }
+
+                                    if (sysId != network->m_systemSysId) {
+                                        LogWarning(LOG_MASTER, "PEER %u System ID mismatch (expected $%03X, got $%03X), dropping connection", peerId, network->m_systemSysId, sysId);
+                                        network->writePeerNAK(peerId, TAG_REPEATER_AUTH, NET_CONN_NAK_INVALID_CONFIG_DATA, req->address, req->addrLen);
+                                        network->disconnectPeer(peerId, connection);
+                                        return;
+                                    }
+                                }
                                 break;
                         }
 
