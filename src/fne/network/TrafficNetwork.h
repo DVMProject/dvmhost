@@ -588,6 +588,11 @@ namespace network
         uint32_t m_vtunQueueMaxFrames;
         uint32_t m_vtunQueueMaxBytes;
 
+        bool m_verifyPeerSystem;
+        uint16_t m_systemDMRNetId;
+        uint32_t m_systemNetId;
+        uint32_t m_systemSysId;
+
         bool m_logActivityToLog;
         bool m_logDenials;
         bool m_logUpstreamCallStartEnd;

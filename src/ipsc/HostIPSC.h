@@ -85,6 +85,8 @@ namespace ipsc
         std::string m_confFile;
         yaml::Node m_conf;
 
+        std::string m_identity;
+
         network::Network* m_network;
         IPSCClient* m_ipsc;
 
@@ -96,9 +98,20 @@ namespace ipsc
         uint8_t m_colorCode;
         uint32_t m_callTimeout;
 
-        /** @brief Creates and opens the DVM network connection. */
+        /**
+         * @brief Reads basic configuration parameters from the INI.
+         * @returns bool True, if configuration was read successfully, otherwise false.
+         */
+        bool readParams();
+        /**
+         * @brief Initializes network connectivity.
+         * @returns bool True, if network connectivity was initialized, otherwise false.
+         */
         bool createNetwork();
-        /** @brief Creates and opens the Motorola IPSC connection. */
+        /**
+         * @brief Initializes IPSC network connectivity.
+         * @returns bool True, if network connectivity was initialized, otherwise false.
+         */
         bool createIPSC();
 
         /**

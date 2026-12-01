@@ -531,7 +531,7 @@ system:
         # Channel Identity (corresponds to the appropriate entry in the iden_table file).
         # Note: When using explicit channels, this represents the transmit channel number.
         channelId: 2
-        # Channel Number (used to calculate actual host frequency based on the identity table).
+        # Channel Number (used to calculate actual host frequency based on the identity table) in hexadecimal.
         # Note: When using explicit channels, this represents the transmit channel number.
         channelNo: 1
 
@@ -564,7 +564,7 @@ system:
               # Channel Identity (corresponds to the appropriate entry in the iden_table file).
               # Note: When using explicit channels, this represents the transmit channel identity.
             - channelId: 2
-              # Channel Number (used to calculate actual host frequency based on the identity table).
+              # Channel Number (used to calculate actual host frequency based on the identity table) in hexadecimal.
               # Note: When using explicit channels, this represents the transmit channel number.
               channelNo: 1
               # Rx Channel Identity (corresponds to the appropriate entry in the iden_table file).
@@ -589,9 +589,9 @@ system:
         # NXDN Random Access Number.
         ran: 1
 
-        # Patch Super Group.
+        # Patch Super Group in hexadecimal.
         pSuperGroup: FFFE
-        # Announcment Talkgroup Group.
+        # Announcment Talkgroup Group in hexadecimal.
         announcementGroup: FFFE
         # Default Talkgroup for idle network traffic.
         #   NOTE: TGID 0 is used here to indicate "promiscuous" mode, where first-come-first-serve traffic from the network
@@ -600,9 +600,9 @@ system:
 
         # DMR network ID.
         dmrNetId: 1
-        # P25 Network ID (WACN).
+        # P25 Network ID (WACN) in hexadecimal.
         netId: BB800
-        # P25/NXDN System ID.
+        # P25/NXDN System ID in hexadecimal.
         sysId: 001
         # P25 RFSS (RF Sub-System) ID.
         rfssId: 1

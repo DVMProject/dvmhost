@@ -40,6 +40,7 @@ using namespace ipsc;
 HostIPSC::HostIPSC(const std::string& configurationFile) :
     m_confFile(configurationFile),
     m_conf(),
+    m_identity(),
     m_network(nullptr),
     m_ipsc(nullptr),
     m_calls(),
@@ -182,17 +183,42 @@ int HostIPSC::run()
 //  Private Class Members
 // ---------------------------------------------------------------------------
 
-/* Creates and opens the DVM network connection. */
+/* Reads basic configuration parameters from the YAML configuration file. */
+
+bool HostIPSC::readParams()
+{
+    yaml::Node systemConf = m_conf["system"];
+
+    m_identity = systemConf["identity"].as<std::string>();
+    m_colorCode = uint8_t(systemConf["colorCode"].as<uint32_t>(1U));
+    m_callTimeout = systemConf["callTimeout"].as<uint32_t>(defines::DEFAULT_CALL_TIMEOUT_SECONDS);
+
+    if (m_colorCode > defines::MAX_COLOR_CODE || m_callTimeout == 0U) {
+        LogError(LOG_HOST, "Invalid DMR configuration, colorCode = %u, callTimeout = %u", m_colorCode, m_callTimeout);
+        return false;
+    }
+
+    LogInfo("General Parameters");
+    LogInfo("    Identity: %s", m_identity.c_str());
+    LogInfo("    Color Code: %u", m_colorCode);
+    LogInfo("    Call Timeout: %ums", m_callTimeout);
+
+    return true;
+}
+
+/* Initializes network connectivity. */
 
 bool HostIPSC::createNetwork()
 {
     yaml::Node networkConf = m_conf["network"];
-    const uint32_t networkId = networkConf["id"].as<uint32_t>(0U);
-    const std::string networkAddress = networkConf["address"].as<std::string>();
-    const uint16_t networkPort = uint16_t(networkConf["port"].as<uint32_t>(TRAFFIC_DEFAULT_PORT));
-    const uint16_t networkLocalPort = uint16_t(networkConf["localPort"].as<uint32_t>(0U));
+    const uint32_t id = networkConf["id"].as<uint32_t>(0U);
+    const std::string address = networkConf["address"].as<std::string>();
+    const uint16_t port = uint16_t(networkConf["port"].as<uint32_t>(TRAFFIC_DEFAULT_PORT));
+    const uint16_t local = uint16_t(networkConf["localPort"].as<uint32_t>(0U));
     const std::string password = networkConf["password"].as<std::string>();
-    const bool networkDebug = networkConf["debug"].as<bool>(false);
+    bool allowDiagnosticTransfer = networkConf["allowDiagnosticTransfer"].as<bool>(false);
+    bool packetDump = networkConf["packetDump"].as<bool>(false);
+    bool debug = networkConf["debug"].as<bool>(false);
 
     bool encrypted = networkConf["encrypted"].as<bool>(false);
     std::string key = networkConf["presharedKey"].as<std::string>();
@@ -225,38 +251,76 @@ bool HostIPSC::createNetwork()
         encrypted = false;
     }
 
-    if (networkId == 0U || networkAddress.empty() || password.empty()) {
+    if (id == 0U || address.empty() || password.empty()) {
         LogError(LOG_HOST, "Invalid DVM network configuration");
         return false;
     }
 
-    m_network = new network::Network(networkAddress, networkPort, networkLocalPort, networkId, password, true, networkDebug, true, false, false, false, true,
+    yaml::Node systemConf = m_conf["system"];
+    yaml::Node systemInfo = systemConf["info"];
+    float latitude = systemInfo["latitude"].as<float>(0.0F);
+    float longitude = systemInfo["longitude"].as<float>(0.0F);
+    std::string location = systemInfo["location"].as<std::string>();
+
+    LogInfo("System Info Parameters");
+    LogInfo("    Latitude: %fdeg N", latitude);
+    LogInfo("    Longitude: %fdeg E", longitude);
+    LogInfo("    Location: \"%s\"", location.c_str());
+
+        LogInfo("Network Parameters");
+    LogInfo("    Peer ID: %u", id);
+    LogInfo("    Address: %s", address.c_str());
+    LogInfo("    Port: %u", port);
+    if (local > 0U)
+        LogInfo("    Local: %u", local);
+    else
+        LogInfo("    Local: random");
+
+    LogInfo("    Encrypted: %s", encrypted ? "yes" : "no");
+
+    if (packetDump) {
+        LogInfo("    Packet Dump: yes");
+    }
+
+    if (debug) {
+        LogInfo("    Debug: yes");
+    }
+
+    m_network = new network::Network(address, port, local, id, password, true, debug, true, false, false, false, true,
         true, false, false, false, false);
-    m_network->setPacketDump(networkConf["packetDump"].as<bool>(false));
+    m_network->setPacketDump(packetDump);
+    m_network->setMetadata(m_identity, 0U, 0U, 0.0F, 0.0F, 0, 0, 0U, latitude, longitude, 0, location.c_str(), 1U, 0xBB800U, 1U, 1U, 1U);
+    m_network->setConventional(true);
+
     if (encrypted)
         m_network->setPresharedKey(presharedKey);
 
     m_network->enable(true);
-    return m_network->open();
+    bool ret = m_network->open();
+    if (!ret) {
+        delete m_network;
+        m_network = nullptr;
+        LogError(LOG_HOST, "failed to initialize traffic networking!");
+        return false;
+    }
+
+    ::LogSetNetwork(m_network);
+
+    return true;
 }
 
-/* Creates and opens the Motorola IPSC connection. */
+/* Initializes IPSC network connectivity. */
 
 bool HostIPSC::createIPSC()
 {
-    yaml::Node ipscConf = m_conf["ipsc"];
-    m_colorCode = uint8_t(ipscConf["colorCode"].as<uint32_t>(1U));
-    m_callTimeout = ipscConf["callTimeout"].as<uint32_t>(defines::DEFAULT_CALL_TIMEOUT_SECONDS);
-    if (m_colorCode > defines::MAX_COLOR_CODE || m_callTimeout == 0U) {
-        LogError(LOG_HOST, "Invalid IPSC DMR configuration, colorCode = %u, callTimeout = %u", m_colorCode, m_callTimeout);
-        return false;
-    }
+    yaml::Node ipscConf = m_conf["system"];
 
     m_ipsc = new IPSCClient(ipscConf["masterAddress"].as<std::string>(), uint16_t(ipscConf["masterPort"].as<uint32_t>(defines::DEFAULT_PORT)),
         uint16_t(ipscConf["localPort"].as<uint32_t>(defines::DEFAULT_PORT)), ipscConf["peerId"].as<uint32_t>(0U),
         ipscConf["authenticationKey"].as<std::string>(""), ipscConf["slot1"].as<bool>(true), ipscConf["slot2"].as<bool>(true),
         ipscConf["debug"].as<bool>(false));
     m_ipsc->setVoiceCallback([this](const VoicePacket& packet) { processIPSC(packet); });
+
     return m_ipsc->open();
 }
 

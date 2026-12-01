@@ -605,6 +605,17 @@ bool HostPatch::createNetwork()
         return false;
     }
 
+    yaml::Node systemConf = m_conf["system"];
+    yaml::Node systemInfo = systemConf["info"];
+    float latitude = systemInfo["latitude"].as<float>(0.0F);
+    float longitude = systemInfo["longitude"].as<float>(0.0F);
+    std::string location = systemInfo["location"].as<std::string>();
+
+    LogInfo("System Info Parameters");
+    LogInfo("    Latitude: %fdeg N", latitude);
+    LogInfo("    Longitude: %fdeg E", longitude);
+    LogInfo("    Location: \"%s\"", location.c_str());
+
     LogInfo("Network Parameters");
     LogInfo("    Peer ID: %u", id);
     LogInfo("    Address: %s", address.c_str());
@@ -659,7 +670,7 @@ bool HostPatch::createNetwork()
     m_network = new PeerNetwork(address, port, local, id, password, true, debug, dmr, p25, false, true, true, true, allowDiagnosticTransfer, true, false);
 
     m_network->setPacketDump(packetDump);
-    m_network->setMetadata(m_identity, 0U, 0U, 0.0F, 0.0F, 0, 0, 0, 0.0F, 0.0F, 0, "");
+    m_network->setMetadata(m_identity, 0U, 0U, 0.0F, 0.0F, 0, 0, 0U, latitude, longitude, 0, location.c_str(), 1U, m_netId, m_sysId, 1U, 1U);
     m_network->setConventional(true);
     m_network->setKeyResponseCallback([=](p25::kmm::KeyItem ki, uint8_t algId, uint8_t keyLength) {
         processTEKResponse(&ki, algId, keyLength);

@@ -861,7 +861,7 @@ int main(int argc, char** argv)
         true, options.debug, true, true, true, false, true, true, false, false, false, false);
     p25::lc::LC::setSiteData(p25::SiteData(options.p25WACN, options.p25SysId, 1U, 1U, 0U, 1U, 1U,
         P25DEF::ServiceClass::VOICE | P25DEF::ServiceClass::DATA, 0));
-    network.setMetadata(options.identity, 0U, 0U, 0.0F, 0.0F, 0U, 0U, 0U, 0.0F, 0.0F, 0, "");
+    network.setMetadata(options.identity, 0U, 0U, 0.0F, 0.0F, 0U, 0U, 0U, 0.0F, 0.0F, 0, "", 1U, 0xBB800U, 1U, 1U, 1U);
     network.enable(true);
     if (!network.open()) {
         LogError(LOG_NET, "failed to open FNE connection to %s:%u", options.address.c_str(), options.port);

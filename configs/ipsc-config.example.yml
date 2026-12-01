@@ -72,9 +72,24 @@ network:
     debug: false
 
 #
-# IPSC Configuration
+# System Configuration
 #
-ipsc:
+system:
+    # Textual Name
+    identity: IPSC
+
+    #
+    # Location Information
+    # (This is used mainly for reporting the location of the host to a connected network.)
+    #
+    info:
+        # Latitude.
+        latitude: -83.689428
+        # Longitude.
+        longitude: -39.194973
+        # Textual location for this host.
+        location: "Site, Antarctica"
+
     # IP address of the IPSC master controller.
     masterAddress: 192.0.2.10
     # Port number of the IPSC master controller.

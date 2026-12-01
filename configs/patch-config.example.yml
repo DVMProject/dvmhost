@@ -142,9 +142,21 @@ system:
     # Textual Name
     identity: PATCH
 
-    # Network ID (WACN).
+    #
+    # Location Information
+    # (This is used mainly for reporting the location of the host to a connected network.)
+    #
+    info:
+        # Latitude.
+        latitude: -83.689428
+        # Longitude.
+        longitude: -39.194973
+        # Textual location for this host.
+        location: "Site, Antarctica"
+
+    # P25 Network ID (WACN) in hexadecimal.
     netId: BB800
-    # System ID.
+    # P25/NXDN System ID in hexadecimal.
     sysId: 001
     # Local time offset from GMT used in generated P25 site data.
     localTimeOffset: 0

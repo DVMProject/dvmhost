@@ -279,7 +279,7 @@ bool createPeerNetwork()
 
     // initialize networking
     g_network = new PeerNetwork(address, port, 0U, id, password, true, g_debug, true, false, true, false);
-    g_network->setMetadata(identity, 0U, 0U, 0.0F, 0.0F, 0, 0, 0, 0.0F, 0.0F, 0, "");
+    g_network->setMetadata(identity, 0U, 0U, 0.0F, 0.0F, 0, 0, 0, 0.0F, 0.0F, 0, "", 1U, p25::defines::WACN_STD_DEFAULT, 1U, 1U, 1U);
     g_network->setLookups(g_ridLookup, g_tidLookup);
 
     ::LogSetNetwork(g_network);

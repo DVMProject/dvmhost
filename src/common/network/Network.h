@@ -54,6 +54,11 @@ namespace network
         float longitude;                        //!< Location Longitude (decmial notation)
         int height;                             //!< Height (M)
         std::string location;                   //!< Textual Location
+        uint16_t dmrNetId;                      //!< DMR Network ID
+        uint32_t netId;                         //!< Network ID
+        uint32_t sysId;                         //!< System ID
+        uint8_t rfssId;                         //!< RFSS ID
+        uint8_t siteId;                         //!< Site ID
         /** @} */
 
         /** @name Channel Data */
@@ -305,9 +310,15 @@ namespace network
          * @param longitude Geographic Longitude (Informational Only).
          * @param height Station Height in Meters (Informational Only).
          * @param location Textual Location (Informational Only).
+         * @param dmrNetId DMR Network ID (Informational Only).
+         * @param netId Network ID (Informational Only).
+         * @param sysId System ID (Informational Only).
+         * @param rfssId RFSS ID (Informational Only).
+         * @param siteId Site ID (Informational Only).
          */
         void setMetadata(const std::string& identity, uint32_t rxFrequency, uint32_t txFrequency, float txOffsetMhz, float chBandwidthKhz,
-            uint8_t channelId, uint32_t channelNo, uint32_t power, float latitude, float longitude, int height, const std::string& location);
+            uint8_t channelId, uint32_t channelNo, uint32_t power, float latitude, float longitude, int height, const std::string& location,
+            uint16_t dmrNetId, uint32_t netId, uint32_t sysId, uint8_t rfssId, uint8_t siteId);
         /**
          * @brief Sets REST API configuration settings from the modem.
          * @param password REST API Password.
@@ -325,7 +336,7 @@ namespace network
          */
         void setPresharedKey(const uint8_t* presharedKey);
         /**
-         * @brief Sets endpoint preshared encryption key for peer key requets.
+         * @brief Sets endpoint preshared encryption key for peer key requests.
          * @param presharedKey Encryption preshared key for networking.
          */
         void setKMFPresharedKey(const uint8_t* presharedKey);

@@ -1044,7 +1044,7 @@ bool Host::createNetwork()
                 m_network->writeRadioAliasSyncRequest();
         });
         m_network->setMetadata(m_identity, m_rxFrequency, m_txFrequency, entry.txOffsetMhz(), entry.chBandwidthKhz(), m_channelId, m_channelNo,
-            m_power, m_latitude, m_longitude, m_height, m_location);
+            m_power, m_latitude, m_longitude, m_height, m_location, m_dmrNetId, m_p25NetId, m_sysId, m_p25RfssId, m_siteId);
 
         if (restApiEnable) {
             m_network->setRESTAPIData(restApiPassword, restApiPort);

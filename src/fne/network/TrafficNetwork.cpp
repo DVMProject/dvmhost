@@ -191,6 +191,10 @@ TrafficNetwork::TrafficNetwork(HostFNE* host, const std::string& address, uint16
     m_verbosePacketData(false),
     m_vtunQueueMaxFrames(128U),
     m_vtunQueueMaxBytes(262144U),
+    m_verifyPeerSystem(false),
+    m_systemDMRNetId(1U),
+    m_systemNetId(p25::defines::WACN_STD_DEFAULT),
+    m_systemSysId(1U),
     m_logActivityToLog(logActivityToLog),
     m_logDenials(false),
     m_logUpstreamCallStartEnd(true),
@@ -322,6 +326,35 @@ void TrafficNetwork::setOptions(yaml::Node& conf, bool printOptions)
     if (m_parrotOverrideSrcId > 0U && m_parrotOverrideSrcId > 16777200U) {
         LogWarning(LOG_MASTER, "Parrot Override Source ID %u is out of valid range (1 - 16777200), disabling override.", m_parrotOverrideSrcId);
         m_parrotOverrideSrcId = 0U;
+    }
+
+    // System Identification configuration
+    yaml::Node systemIdentificationConf = conf["systemIdentification"];
+    m_verifyPeerSystem = systemIdentificationConf["verify"].as<bool>(false);
+    m_systemDMRNetId = systemIdentificationConf["dmrNetId"].as<uint16_t>(1U);
+
+    m_systemNetId = (uint32_t)::strtoul(systemIdentificationConf["netId"].as<std::string>("BB800").c_str(), NULL, 16);
+    m_systemNetId = p25::P25Utils::netId(m_systemNetId);
+
+    /*
+    ** By disabling these checks, you are a giant toolbag and you are being highly irresponsible and negligent ..
+    ** These protections are not to stop you from using BEExx as a WACN on the trunked systems you build with this, it 
+    ** is to prevent poorly programmed subscribers of business, or public safety members from ROAMING to your trunked system
+    ** potentially cutting off their communications and possibly endangering their lives if they roam while in an 
+    ** emergency situation. I implore you to reconsider using BEExx as a WACN and to respect the safety of others.
+    */
+    if (m_systemNetId >= 0xBEE00 && m_systemNetId <= 0xBEEFF) {
+        ::fatal("illegal P25 WACN\n");
+    }
+
+    m_systemSysId = (uint32_t)::strtoul(systemIdentificationConf["sysId"].as<std::string>("001").c_str(), NULL, 16);
+    m_systemSysId = p25::P25Utils::sysId(m_systemSysId);
+
+    /*
+    ** By disabling these checks, you are a giant toolbag and you are being highly irresponsible and negligent ..
+    */
+    if (m_systemSysId == 0x00A) {
+        ::fatal("illegal system ID\n");
     }
 
     // Console patch status registry configuration
@@ -498,6 +531,10 @@ void TrafficNetwork::setOptions(yaml::Node& conf, bool printOptions)
     }
 
     if (printOptions) {
+        LogInfo("    System Id: $%03X", m_systemSysId);
+        LogInfo("    DMR Network Id: $%05X", m_systemDMRNetId);
+        LogInfo("    P25 Network Id: $%05X", m_systemNetId);
+
         LogInfo("    Log Traffic Denials: %s", m_logDenials ? "yes" : "no");
         LogInfo("    Log Upstream Call Start/End Events: %s", m_logUpstreamCallStartEnd ? "yes" : "no");
         LogInfo("    Maximum Permitted Connections: %u", m_softConnLimit);

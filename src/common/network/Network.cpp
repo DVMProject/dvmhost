@@ -235,7 +235,8 @@ void Network::setRadioAliasLookups(lookups::RadioAliasLookup* ridAliasLookup)
 /* Sets metadata configuration settings from the modem. */
 
 void Network::setMetadata(const std::string& identity, uint32_t rxFrequency, uint32_t txFrequency, float txOffsetMhz, float chBandwidthKhz,
-    uint8_t channelId, uint32_t channelNo, uint32_t power, float latitude, float longitude, int height, const std::string& location)
+    uint8_t channelId, uint32_t channelNo, uint32_t power, float latitude, float longitude, int height, const std::string& location,
+    uint16_t dmrNetId, uint32_t netId, uint32_t sysId, uint8_t rfssId, uint8_t siteId)
 {
     m_metadata->identity = identity;
 
@@ -252,6 +253,11 @@ void Network::setMetadata(const std::string& identity, uint32_t rxFrequency, uin
     m_metadata->longitude = longitude;
     m_metadata->height = height;
     m_metadata->location = location;
+    m_metadata->dmrNetId = dmrNetId;
+    m_metadata->netId = netId;
+    m_metadata->sysId = sysId;
+    m_metadata->rfssId = rfssId;
+    m_metadata->siteId = siteId;
 }
 
 /* Sets REST API configuration settings from the modem. */
@@ -685,6 +691,11 @@ bool Network::writeConfig()
     channel["chBandwidthKhz"].set<float>(m_metadata->chBandwidthKhz);               // Ch. Bandwidth (khz)
     channel["channelId"].set<uint8_t>(m_metadata->channelId);                       // Channel ID
     channel["channelNo"].set<uint32_t>(m_metadata->channelNo);                      // Channel No
+    channel["dmrNetId"].set<uint16_t>(m_metadata->dmrNetId);                        // DMR Network ID
+    channel["netId"].set<uint32_t>(m_metadata->netId);                              // Network ID
+    channel["sysId"].set<uint32_t>(m_metadata->sysId);                              // System ID
+    channel["rfssId"].set<uint8_t>(m_metadata->rfssId);                             // RFSS ID
+    channel["siteId"].set<uint8_t>(m_metadata->siteId);                             // Site ID
     config["channel"].set<json::object>(channel);
 
     // RCON
