@@ -106,9 +106,12 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
 
                         if (peerConfig["channel"].is<json::object>()) {
                             json::object channel = peerConfig["channel"].get<json::object>();
-                            dmrNetId = channel["dmrNetId"].getDefault<uint16_t>(dmrNetId);
-                            netId = channel["netId"].getDefault<uint32_t>(netId);
-                            sysId = channel["sysId"].getDefault<uint32_t>(sysId);
+                            if (channel["dmrNetId"].is<uint16_t>())
+                                dmrNetId = channel["dmrNetId"].getDefault<uint16_t>(dmrNetId);
+                            if (channel["netId"].is<uint32_t>())
+                                netId = channel["netId"].getDefault<uint32_t>(netId);
+                            if (channel["sysId"].is<uint32_t>())
+                                sysId = channel["sysId"].getDefault<uint32_t>(sysId);
                             LogInfoEx(LOG_MASTER, "PEER %u >> DMR Network ID [$%04X], Network ID [$%05X], System ID [$%03X]", peerId, dmrNetId, netId, sysId);
                         }
 
