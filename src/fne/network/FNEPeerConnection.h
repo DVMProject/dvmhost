@@ -70,6 +70,9 @@ namespace network
             m_peerClass(PEER_CONN_CLASS_UNKNOWN),
             m_isReplica(false),
             m_isConventional(false),
+            m_dmrNetId(1U),
+            m_netId(0xBB800U),
+            m_sysId(1U),
             m_config(),
             m_peerLockMtx(),
             m_jitterBuffers(),
@@ -105,6 +108,9 @@ namespace network
             m_peerClass(PEER_CONN_CLASS_UNKNOWN),
             m_isReplica(false),
             m_isConventional(false),
+            m_dmrNetId(1U),
+            m_netId(0xBB800U),
+            m_sysId(1U),
             m_config(),
             m_peerLockMtx(),
             m_jitterBuffers(),
@@ -276,6 +282,19 @@ namespace network
          * @brief Flag indicating this connection is from an conventional peer.
          */
         DECLARE_PROPERTY_PLAIN(bool, isConventional);
+
+        /**
+         * @brief DMR Network ID for this connection.
+         */
+        DECLARE_PROPERTY_PLAIN(uint16_t, dmrNetId);
+        /**
+         * @brief Network ID for this connection.
+         */
+        DECLARE_PROPERTY_PLAIN(uint32_t, netId);
+        /**
+         * @brief System ID for this connection.
+         */
+        DECLARE_PROPERTY_PLAIN(uint32_t, sysId);
 
         /**
          * @brief JSON objecting containing peer configuration information.

@@ -112,6 +112,10 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                             LogInfoEx(LOG_MASTER, "PEER %u >> DMR Network ID [$%04X], Network ID [$%05X], System ID [$%03X]", peerId, dmrNetId, netId, sysId);
                         }
 
+                        connection->dmrNetId(dmrNetId);
+                        connection->netId(netId);
+                        connection->sysId(sysId);
+
                         /*
                         ** bryanb: this is support for older configuration structs, newer peers should
                         **  send the peerClass value
