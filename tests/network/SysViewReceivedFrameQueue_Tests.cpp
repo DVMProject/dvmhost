@@ -1,5 +1,12 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
-/* Digital Voice Modem - Test Suite */
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Digital Voice Modem - Test Suite
+ * GPLv2 Open Source. Use is subject to license terms.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES FROM THIS FILE HEADER.
+ *
+ *  Copyright (C) 2026 Bryan Biedenkapp, N2PLL
+ *
+ */
 #include "sysview/network/ReceivedFrameQueue.h"
 #include "common/network/Network.h"
 
