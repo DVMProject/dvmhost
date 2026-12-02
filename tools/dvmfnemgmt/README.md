@@ -182,6 +182,12 @@ shows the local FNE, independently of the selected federation target.
 topology still obtains its REST snapshots. Configure
 `SYSTEM_WATCH_WEBSOCKET_URL` for live channel and call events.
 
+When a call's originating peer is absent from the topology, its visible receive
+tracks start at the local FNE and extend to eligible downstream peers. Existing
+talkgroup inclusion, exclusion, active, and affiliation rules still apply. If no
+talkgroup rule is available, downstream peers are included; these tracks show
+the inferred distribution path rather than confirmed reception at each peer.
+
 Set `METRICS_DB_FILE="/opt/dvm/metrics.db"` in `console.conf` to an existing FNE
 SQLite metrics database, and enable SQLite metrics recording in the FNE itself.
 The default is unset. The management process needs read access to the database

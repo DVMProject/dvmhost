@@ -1243,7 +1243,10 @@
             if (!callMatchesGrant(call, state.selectedGrant))
                 continue;
 
-            const source = state.byId.get(Number(call.peerId));
+            const knownSource = state.byId.get(Number(call.peerId));
+            // Calls received from outside the visible topology still traverse
+            // the local FNE. Keep the real origin on the call for reconciliation.
+            const source = knownSource || state.nodes.find((node) => node.kind === "core");
             if (!source)
                 continue;
 
@@ -1288,15 +1291,15 @@
             }
 
             // add allowed peers, consoles, controls, and channels when the rule permits them
-            if (rule)
+            if (rule || !knownSource)
                 for (const node of state.nodes) {
                     if (!["peer", "console", "control", "channel"].includes(node.kind) || node.id === source.id || !allowed(node))
                         continue;
                     if (node.raw?.virtualChannel)
                         continue;
 
-                    const always = (rule.always || []).includes(Number(node.id));
-                    if (!rule.affiliated || always || node.kind === "console" || affiliatedPeers.has(Number(node.id)))
+                    const always = (rule?.always || []).includes(Number(node.id));
+                    if (!rule?.affiliated || always || node.kind === "console" || affiliatedPeers.has(Number(node.id)))
                         endpoints.set(node.id, node);
                 }
 
