@@ -82,7 +82,7 @@ fne:
     # Hostname/IP address of the FNE master to connect to.
     masterAddress: 127.0.0.1
     # Port number of the FNE master to connect to.
-    masterPort: 32090
+    masterPort: 62031
     # FNE access password.
     password: RPT1234
     # Textual identity of this peer.

@@ -1,9 +1,6 @@
 # Ignore built binaries
 build/
 build*/
-dvmcmd
-dvmhost
-dvmdfsi
 
 # Ignore CMake temporary files
 CMakeLists.txt.user
@@ -26,7 +23,7 @@ Thumbs.db
 # Ignore files created by clang-check
 *.plist
 
-# Ignore files build by Visual Studio
+# Ignore compiler files
 *.obj
 *.pdb
 *.mdb 	# Mono debug file
@@ -66,8 +63,20 @@ package/
 .vs
 .idea/
 venv/
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.Python
+develop-eggs/
+eggs/
+.eggs/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.pytest_cache/
 
 # Prerequisites
 *.d
