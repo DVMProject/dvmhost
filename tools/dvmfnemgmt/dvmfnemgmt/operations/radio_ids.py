@@ -12,7 +12,9 @@
 Radio ID Operations
 """
 
-from typing import Optional, Dict, Any
+import csv
+from pathlib import Path
+from typing import Optional, Dict, Any, List
 from dvmfnemgmt.core.api_client import DVMAPIClient
 from dvmfnemgmt.core.config import ConsoleConfig
 
@@ -138,3 +140,34 @@ class RadioIDManager:
             "system": self.system_api.reload_rids(),
             "system_update": self.system_api.force_update(),
         }
+
+    @staticmethod
+    def parse_configured_file(path: Path) -> List[Dict[str, Any]]:
+        """Parse entries from one RID ACL file."""
+        entries = []
+        with path.open(newline="") as handle:
+            for row in csv.reader(handle):
+                if not row or not row[0].strip() or row[0].strip().startswith("#"):
+                    continue
+                normalized = [column.strip() for column in row]
+                while len(normalized) < 7:
+                    normalized.append("")
+                entries.append({
+                    "rid": normalized[0],
+                    "enabled": normalized[1].lower() in {"1", "true", "yes", "on"},
+                    "alias": normalized[2],
+                    "ip_address": normalized[3],
+                    "can_request_keys": normalized[4].lower() in {"1", "true", "yes", "on"},
+                    "can_rekey": normalized[5].lower() in {"1", "true", "yes", "on"},
+                    "allowed_kids": [kid for kid in normalized[6].split("|") if kid],
+                })
+        return entries
+
+    def list_configured(self, system: str = "system") -> List[Dict[str, Any]]:
+        """Return configured system RID ACL entries; alternate datasets are unsupported."""
+        if system != "system":
+            raise ValueError(f"Invalid system type: {system}")
+        path = self.config.system_rid_acl_file
+        if path is None or not path.is_file():
+            raise FileNotFoundError(f"Radio ID file not found: {path}")
+        return self.parse_configured_file(path)

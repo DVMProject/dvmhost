@@ -30,7 +30,7 @@ The `DVMAPIClient` is a Python HTTP REST client library that replaces the extern
 
 ### DVMAPIClient (New)
 ```python
-from dvm_mgmt.core.api_client import DVMAPIClient
+from dvmfnemgmt.core.api_client import DVMAPIClient
 
 client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
 result = client.call("fne-peercount")
@@ -49,7 +49,7 @@ result = client.call("fne-peercount")
 
 ### Import
 ```python
-from dvm_mgmt.core.api_client import DVMAPIClient
+from dvmfnemgmt.core.api_client import DVMAPIClient
 ```
 
 ### Initialize Client
@@ -335,13 +335,13 @@ def manage_peer(peer_id, action):
         client.call("fne-peer-acl-del", peer_id)
 ```
 
-## Integration with dvm_mgmt
+## Integration with dvmfnemgmt
 
-The DVMAPIClient is used throughout dvm_mgmt:
+The DVMAPIClient is used throughout dvmfnemgmt:
 
-### CLI Operations ([dvm_mgmt/operations/radio_ids.py](../dvm_mgmt/operations/radio_ids.py))
+### CLI Operations ([dvmfnemgmt/operations/radio_ids.py](../dvmfnemgmt/operations/radio_ids.py))
 ```python
-from dvm_mgmt.core.api_client import DVMAPIClient
+from dvmfnemgmt.core.api_client import DVMAPIClient
 
 class RadioIDOperations:
     def __init__(self, config):
@@ -355,15 +355,7 @@ class RadioIDOperations:
         return self.api_client.call("fne-p25-rid-inhibit", rid, self.peer_id)
 ```
 
-### TUI Application ([dvm_mgmt/tui/app.py](../dvm_mgmt/tui/app.py))
-```python
-async def service_reload_talkgroups_system(self):
-    result = self.api_client.call("fne-reload-tgs")
-    if result.get("success"):
-        self._notify_success("Talkgroups reloaded")
-```
-
-### Web API ([dvm_mgmt/web/routes/api.py](../dvm_mgmt/web/routes/api.py))
+### Web API ([dvmfnemgmt/web/routes/api.py](../dvmfnemgmt/web/routes/api.py))
 ```python
 @router.post("/api/radio-ids/inhibit/{rid}")
 def inhibit_radio_id(rid: int):
@@ -395,7 +387,7 @@ def get_peer_count():
 
 ### After (DVMAPIClient)
 ```python
-from dvm_mgmt.core.api_client import DVMAPIClient
+from dvmfnemgmt.core.api_client import DVMAPIClient
 
 def get_peer_count():
     client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
@@ -479,7 +471,7 @@ def get_peer_count():
 
 ## Configuration
 
-DVMAPIClient reads from dvm_mgmt config:
+DVMAPIClient reads from dvmfnemgmt config:
 
 ```yaml
 # config.yml
@@ -496,8 +488,8 @@ issi_password: ISSI_PASSWORD
 
 Then instantiate:
 ```python
-from dvm_mgmt.core.config import Config
-from dvm_mgmt.core.api_client import DVMAPIClient
+from dvmfnemgmt.core.config import Config
+from dvmfnemgmt.core.api_client import DVMAPIClient
 
 config = Config.load()
 client = DVMAPIClient(

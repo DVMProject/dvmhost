@@ -79,26 +79,20 @@ radio check <RID> --peer-id <ID>        # Check on specific peer
 FNE-specific system operations (requires privileged mode):
 
 ```bash
-fne version                             # Display FNE version
-fne peerlist                            # List all connected peers
-fne peercount                           # Display count of connected peers
-fne tgidlist                            # List all configured talkgroups
-fne affiliations                        # Show active radio affiliations
 fne force-update                        # Force immediate update to all peers
-fne reload-tgs                          # Reload talkgroup rules from disk
-fne reload-rids                         # Reload radio IDs from disk
-fne reload-peerlist                     # Reload authorized peer list from disk
-fne reload-crypto                       # Reload cryptographic keys from disk
-fne reset-peer <peer-id>                # Reset connection for specific peer
+fne reset-peer <peer-id>                 # Reset a peer connection
 fne rid-commit                          # Save RID ACL changes to disk
 fne tgid-commit                         # Save TGID ACL changes to disk
 fne peer-commit                         # Save peer ACL changes to disk
+fne reset-total-calls-counter           # Reset total calls counter
+fne reset-active-calls-counter          # Reset active calls counter
+fne reset-call-collisions-counter       # Reset call collisions counter
 ```
 
-**Notes:**
-- Commands prefixed with `reload-` discard in-memory changes and reload from disk
-- Commands prefixed with `-commit` save in-memory changes to disk persistence
-- Network topology: use `show spanning-tree` instead
+Use `show fne …` for read-only reports. The old read-only `fne …` forms
+are removed. Use `reload rids`, `reload talkgroups`, `reload peer-list`, or
+`reload crypto` to reload configuration. Commit commands save in-memory ACL
+changes to disk.
 
 ## Reload Commands
 
@@ -213,3 +207,45 @@ dvmmgmt# peer list
 
 - `show logs` - Log viewing
 - `radio check` - Radio status
+
+## FNE health and completed calls
+
+Read-only FNE reports are available without enable mode:
+
+```text
+show fne version
+show fne peer-list
+show fne peer-count
+show fne tgid-list
+show fne affiliations
+show fne unit-registrations     # alias: unit-regs
+show fne grants
+show fne health
+show radio-ids                 # configured system RID ACL entries
+```
+
+All `fne` commands are management operations and require enable mode.
+Read-only reports are available only under `show fne`. `show fne health` reports health
+and alarms for the configured FNE health targets.
+
+`show call-records [--tgid ID] [--peer ID] [--mode MODE] [--start-time TIME] [--end-time TIME] [--page N] [--page-size N]`
+queries the existing SQLite database configured by `METRICS_DB_FILE`. Modes are
+`Analog`, `DMR`, `NXDN`, `P25`, and `P25 Phase 2` (quote modes containing spaces).
+Page sizes range from 1 to 100. Records are ordered newest first. Database reads
+do not require CLI enable mode; database configuration and permissions still apply.
+
+The launcher defaults to CLI; `--mode auto` remains a compatible alias for CLI.
+There is no TUI mode.
+
+Time filters are inclusive completion-time bounds in ISO-8601 format. If both
+bounds are given, use the same timezone format. For example:
+
+```text
+show call-records --mode P25 --start-time 2026-12-01T00:00:00 --end-time 2026-12-02T00:00:00
+```
+
+Source RID names come from the system RID ACL; TGID names come from the system
+talkgroup ACL. Missing names leave numeric IDs visible. Page numbers past the
+last matching page are clamped to that page. The public tool queries SQLite
+completed calls only; legacy-log queries and their source-RID filter are not
+supported.

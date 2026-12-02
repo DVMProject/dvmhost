@@ -17,6 +17,7 @@ import cmd2
 from cmd2 import Cmd, with_argparser
 import argparse
 import re
+import sqlite3
 import glob
 import socket
 from pathlib import Path
@@ -32,6 +33,8 @@ from dvmfnemgmt.core.log_manager import LogManager
 from dvmfnemgmt.core.api_client import DVMAPIClient
 from dvmfnemgmt.operations.radio_ids import RadioIDManager
 from dvmfnemgmt.operations.talkgroups import TalkgroupManager
+from dvmfnemgmt.operations.call_records import CallRecordManager, load_call_record_names
+from dvmfnemgmt.operations.fne_health import FNEHealthManager
 from dvmfnemgmt.operations.peers import PeerManager
 
 
@@ -62,6 +65,7 @@ class DVMMgmtCLI(Cmd):
         self.rid_mgr = RadioIDManager(config)
         self.tg_mgr = TalkgroupManager(config)
         self.peer_mgr = PeerManager(config)
+        self.health_mgr = FNEHealthManager(config)
         self.system_api = DVMAPIClient(
             host=config.api_host,
             port=config.system_port,
@@ -237,6 +241,22 @@ class DVMMgmtCLI(Cmd):
     # show memory
     show_memory_parser = show_subparsers.add_parser('memory', help='Show system memory usage')
     
+    show_fne_parser = show_subparsers.add_parser('fne', help='Show read-only FNE reports')
+    show_fne_subparsers = show_fne_parser.add_subparsers(dest='show_fne_cmd')
+    show_fne_subparsers.add_parser('health', help='Show configured FNE health')
+    for report in ('version', 'peer-list', 'peer-count', 'tgid-list', 'affiliations', 'grants'):
+        show_fne_subparsers.add_parser(report, help=f'Show FNE {report}')
+    show_fne_subparsers.add_parser('unit-registrations', aliases=['unit-regs'], help='Show registered units')
+    show_rids_parser = show_subparsers.add_parser('radio-ids', help='Show configured system radio IDs')
+    show_calls_parser = show_subparsers.add_parser('call-records', help='Show completed calls from SQLite')
+    show_calls_parser.add_argument('--tgid', type=int)
+    show_calls_parser.add_argument('--peer', type=int)
+    show_calls_parser.add_argument('--mode', choices=['Analog', 'DMR', 'NXDN', 'P25', 'P25 Phase 2'])
+    show_calls_parser.add_argument('--start-time', help='Inclusive ISO-8601 completion time lower bound')
+    show_calls_parser.add_argument('--end-time', help='Inclusive ISO-8601 completion time upper bound')
+    show_calls_parser.add_argument('--page', type=int, default=1)
+    show_calls_parser.add_argument('--page-size', type=int, default=50)
+
     @with_argparser(show_parser)
     def do_show(self, args):
         """Show running system information"""
@@ -262,9 +282,6 @@ class DVMMgmtCLI(Cmd):
         elif args.show_cmd == 'stats':
             self._show_stats()
         elif args.show_cmd == 'peers':
-            if not self._check_feature_available('peer'):
-                self._subprime_unavailable()
-                return
             # Check if show-passwords flag is used without privileged mode
             if getattr(args, 'show_passwords', False) and not self.privileged_mode:
                 self.perror("--show-passwords requires privileged mode.")
@@ -272,6 +289,12 @@ class DVMMgmtCLI(Cmd):
             self._show_peers(getattr(args, 'show_passwords', False))
         elif args.show_cmd == 'spanning-tree':
             self._show_spanning_tree()
+        elif args.show_cmd == 'fne':
+            self._show_fne_report(args)
+        elif args.show_cmd == 'radio-ids':
+            self._show_radio_ids('system')
+        elif args.show_cmd == 'call-records':
+            self._show_completed_calls(args)
         elif args.show_cmd == 'memory':
             self._show_memory()
     
@@ -588,10 +611,6 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     @with_argparser(talkgroup_parser)
     def do_talkgroup(self, args):
         """Talkgroup management"""
-        if not self._check_feature_available('talkgroup_edit'):
-            self._subprime_unavailable()
-            return
-        
         if not self.privileged_mode:
             self.perror("Command requires privileged mode.")
             return
@@ -673,136 +692,53 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     
     # ========== FNE Commands ==========
     
-    fne_parser = argparse.ArgumentParser()
+    fne_parser = argparse.ArgumentParser(
+        description="All FNE management commands require enable; use 'show fne' for reports."
+    )
     fne_subparsers = fne_parser.add_subparsers(title='fne commands', dest='fne_cmd')
     
-    # fne version
-    fne_version_parser = fne_subparsers.add_parser('version', help='Show FNE version')
-    
-    # fne peerlist
-    fne_peerlist_parser = fne_subparsers.add_parser('peer-list', help='List connected peers')
-    
-    # fne peercount
-    fne_peercount_parser = fne_subparsers.add_parser('peer-count', help='Get connected peer count')
-    
-    # fne tgidlist
-    fne_tgidlist_parser = fne_subparsers.add_parser('tgid-list', help='List configured TGIDs')
-    
     # fne force-update
-    fne_forceupdate_parser = fne_subparsers.add_parser('force-update', help='Force FNE list update')
-    
-    # fne affiliations
-    fne_affs_parser = fne_subparsers.add_parser('affiliations', help='Show affiliated SUs')
-
-    # fne unit-registrations
-    fne_unitregs_parser = fne_subparsers.add_parser(
-        'unit-registrations',
-        aliases=['unit-regs'],
-        help='Show registered units'
-    )
-
-    # fne grants
-    fne_grants_parser = fne_subparsers.add_parser('grants', help='Show active talkgroup grants')
+    fne_forceupdate_parser = fne_subparsers.add_parser('force-update', help='Force FNE list update (requires enable)')
     
     # fne reset-peer
-    fne_resetpeer_parser = fne_subparsers.add_parser('reset-peer', help='Reset peer connection')
+    fne_resetpeer_parser = fne_subparsers.add_parser('reset-peer', help='Reset peer connection (requires enable)')
     fne_resetpeer_parser.add_argument('peer_id', type=int, help='Peer ID')
     
     # fne rid-commit
-    fne_ridcommit_parser = fne_subparsers.add_parser('rid-commit', help='Save RID ACL to disk')
+    fne_ridcommit_parser = fne_subparsers.add_parser('rid-commit', help='Save RID ACL to disk (requires enable)')
     
     # fne tgid-commit
-    fne_tgidcommit_parser = fne_subparsers.add_parser('tgid-commit', help='Save TGID ACL to disk')
+    fne_tgidcommit_parser = fne_subparsers.add_parser('tgid-commit', help='Save TGID ACL to disk (requires enable)')
     
     # fne peer-commit
-    fne_peercommit_parser = fne_subparsers.add_parser('peer-commit', help='Save peer ACL to disk')
+    fne_peercommit_parser = fne_subparsers.add_parser('peer-commit', help='Save peer ACL to disk (requires enable)')
 
     # fne reset-total-calls-counter
-    fne_resettotalcallscounter_parser = fne_subparsers.add_parser('reset-total-calls-counter', help='Reset total calls counter')
+    fne_resettotalcallscounter_parser = fne_subparsers.add_parser('reset-total-calls-counter', help='Reset total calls counter (requires enable)')
 
     # fne reset-active-calls-counter
-    fne_resetactivecallscounter_parser = fne_subparsers.add_parser('reset-active-calls-counter', help='Reset active calls counter')
+    fne_resetactivecallscounter_parser = fne_subparsers.add_parser('reset-active-calls-counter', help='Reset active calls counter (requires enable)')
 
     # fne reset-call-collisions-counter
-    fne_resetcallcollisionscounter_parser = fne_subparsers.add_parser('reset-call-collisions-counter', help='Reset call collisions counter')
+    fne_resetcallcollisionscounter_parser = fne_subparsers.add_parser('reset-call-collisions-counter', help='Reset call collisions counter (requires enable)')
     
     @with_argparser(fne_parser)
     def do_fne(self, args):
-        """FNE management commands"""
+        """FNE management commands (requires enable)"""
         if not args.fne_cmd:
             self.do_help('fne')
             return
 
-        # Read-only FNE commands that are safe in non-privileged mode.
-        non_privileged_cmds = {
-            'peer-list',
-            'peer-count',
-            'tgid-list',
-            'affiliations',
-            'unit-registrations',
-            'unit-regs',
-            'grants',
-        }
-        if not self.privileged_mode and args.fne_cmd not in non_privileged_cmds:
+        if not self.privileged_mode:
             self.perror("Command requires privileged mode.")
             return
         
         try:
-            if args.fne_cmd == 'version':
-                result = self.system_api.call('version')
-                if result.get('success'):
-                    self._format_version_output(result)
-                else:
-                    self._display_api_error(result)
-            
-            elif args.fne_cmd == 'peer-list':
-                result = self.system_api.call('fne-peerlist')
-                if result.get('success'):
-                    self._format_peerlist_output(result)
-                else:
-                    self._display_api_error(result)
-            
-            elif args.fne_cmd == 'peer-count':
-                result = self.system_api.call('fne-peercount')
-                if result.get('success'):
-                    self._format_peercount_output(result)
-                else:
-                    self._display_api_error(result)
-            
-            elif args.fne_cmd == 'tgid-list':
-                result = self.system_api.call('fne-tgidlist')
-                if result.get('success'):
-                    self._format_tgidlist_output(result)
-                else:
-                    self._display_api_error(result)
-            
-            elif args.fne_cmd == 'force-update':
+            if args.fne_cmd == 'force-update':
                 result = self.system_api.call('fne-force-update')
                 self._display_fne_result(result)
                 if result.get('success'):
                     self.poutput("[  OK  ] FNE list update forced")
-            
-            elif args.fne_cmd == 'affiliations':
-                result = self.system_api.call('fne-affs')
-                if result.get('success'):
-                    self._format_affiliations_output(result)
-                else:
-                    self._display_api_error(result)
-
-            elif args.fne_cmd in ('unit-registrations', 'unit-regs'):
-                result = self.system_api.call('fne-unitregs')
-                if result.get('success'):
-                    self._format_unit_regs_output(result)
-                else:
-                    self._display_api_error(result)
-
-            elif args.fne_cmd == 'grants':
-                result = self.system_api.call('fne-grants')
-                if result.get('success'):
-                    self._format_grants_output(result)
-                else:
-                    self._display_api_error(result)
-            
             elif args.fne_cmd == 'reset-peer':
                 result = self.system_api.call('fne-reset-peer', args.peer_id)
                 self._display_fne_result(result)
@@ -847,7 +783,122 @@ Press [Enter] to continue or Ctrl+C to cancel: """
         
         except Exception as e:
             self.perror(f"Error: {e}")
-    
+
+    def _show_fne_report(self, args) -> None:
+        """Run one read-only FNE report."""
+        if not args.show_fne_cmd:
+            self.show_fne_parser.print_help()
+            return
+
+        try:
+            if args.show_fne_cmd == 'health':
+                self._show_fne_health()
+                return
+
+            api = self.system_api
+
+            commands = {
+                'version': ('version', self._format_version_output),
+                'peer-list': ('fne-peerlist', self._format_peerlist_output),
+                'peer-count': ('fne-peercount', self._format_peercount_output),
+                'tgid-list': ('fne-tgidlist', self._format_tgidlist_output),
+                'affiliations': ('fne-affs', self._format_affiliations_output),
+                'unit-registrations': ('fne-unitregs', self._format_unit_regs_output),
+                'unit-regs': ('fne-unitregs', self._format_unit_regs_output),
+                'grants': ('fne-grants', self._format_grants_output),
+            }
+            command, formatter = commands[args.show_fne_cmd]
+            result = api.call(command)
+            if result.get('success'):
+                formatter(result)
+            else:
+                self._display_api_error(result)
+        except Exception as e:
+            self.perror(f"Error: {e}")
+
+
+    def _show_radio_ids(self, system: str) -> None:
+        """Show configured RID ACL entries for one system."""
+        try:
+            entries = self.rid_mgr.list_configured(system)
+            table = Table(title=f"Configured Radio IDs ({system})")
+            table.add_column("RID", justify="right")
+            table.add_column("Enabled")
+            table.add_column("Alias")
+            table.add_column("IP Address")
+            table.add_column("Key Request")
+            table.add_column("Rekey")
+            table.add_column("Allowed KIDs")
+            for entry in entries:
+                table.add_row(
+                    str(entry["rid"]),
+                    "yes" if entry["enabled"] else "no",
+                    entry["alias"] or "-",
+                    entry["ip_address"] or "-",
+                    "yes" if entry["can_request_keys"] else "no",
+                    "yes" if entry["can_rekey"] else "no",
+                    " | ".join(entry["allowed_kids"]) or "-",
+                )
+            self.console.print(table)
+        except Exception as e:
+            self.perror(f"Error: {e}")
+
+
+    def _show_fne_health(self) -> None:
+        """Show normalized health and alarm details for configured FNE targets."""
+        table = Table(title="FNE Health")
+        table.add_column("Target")
+        table.add_column("Endpoint")
+        table.add_column("Overall")
+        table.add_column("Reason Codes")
+        table.add_column("Details")
+        for node in self.health_mgr.collect():
+            health = node["health"]
+            table.add_row(
+                node["name"],
+                node["endpoint"],
+                str(health.get("overall", "unknown")),
+                ", ".join(str(value) for value in health.get("reasonCodes", [])) or "-",
+                "; ".join(str(value) for value in health.get("reasons", [])) or "-",
+            )
+        self.console.print(table)
+
+    def _show_completed_calls(self, args) -> None:
+        """Show a filtered page of completed calls from the system metrics database."""
+        try:
+            manager = CallRecordManager(self.config.metrics_db_file)
+            start_time = datetime.fromisoformat(args.start_time) if args.start_time else None
+            end_time = datetime.fromisoformat(args.end_time) if args.end_time else None
+            calls, total = manager.query_completed_calls(
+                tgid=args.tgid, peer_id=args.peer, mode=args.mode,
+                page=args.page, page_size=args.page_size,
+                start_time=start_time, end_time=end_time,
+            )
+            total_pages = (total + args.page_size - 1) // args.page_size
+            page = min(args.page, max(1, total_pages))
+            if page != args.page:
+                calls, total = manager.query_completed_calls(
+                    tgid=args.tgid, peer_id=args.peer, mode=args.mode,
+                    page=page, page_size=args.page_size,
+                    start_time=start_time, end_time=end_time,
+                )
+            rid_names, tg_names = load_call_record_names(self.config)
+            table = Table(title=f"Completed Calls ({total} matches, page {page}/{max(1, total_pages)})")
+            for name in ("Start", "Duration", "Mode", "Source", "Destination", "Peer", "Stream", "Slot"):
+                table.add_column(name)
+            for call in calls:
+                table.add_row(
+                    call.start_time.isoformat(sep=' ', timespec='seconds'),
+                    f"{call.duration_ms / 1000:.3f}s", call.mode,
+                    f"{call.source_id} ({rid_names[call.source_id]})" if call.source_id in rid_names else str(call.source_id),
+                    f"{call.dest_id} ({tg_names[call.dest_id]})" if call.dest_id in tg_names else str(call.dest_id),
+                    str(call.peer_id), str(call.stream_id),
+                    str(call.slot) if call.slot is not None else "-",
+                )
+            self.console.print(table)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            self.perror(str(exc))
+
     def _format_version_output(self, data: dict):
         """Format version output from JSON response."""
         try:
@@ -1260,10 +1311,6 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     @with_argparser(peer_parser)
     def do_peer(self, args):
         """Peer connection management"""
-        if not self._check_feature_available('peer'):
-            self._subprime_unavailable()
-            return
-        
         if not self.privileged_mode:
             self.perror("Command requires privileged mode.")
             return
@@ -1320,13 +1367,6 @@ Press [Enter] to continue or Ctrl+C to cancel: """
         
         except Exception as e:
             self.perror(f"Error: {e}")
-    
-    # ========== TUI Command ==========
-    
-    def do_tui(self, _):
-        """Launch the TUI interface"""
-        self.poutput("\nLaunching TUI...")
-        sys.exit(20)  # Special exit code for TUI launch
     
     # ========== Exit Commands ==========
     

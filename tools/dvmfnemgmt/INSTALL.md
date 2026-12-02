@@ -14,7 +14,7 @@ The DVM FNE CLI/Web UI Management Platform can be run directly without installin
 
 ```bash
 cd dvmfnemgmt
-pip3 install cmd2 textual pydantic psutil rich PyYAML requests fastapi==0.92.0 uvicorn==0.17.6 python-multipart python-pam itsdangerous==2.1.2 jinja2 aiofiles==23.1.0 --break-system-packages
+pip3 install cmd2 pydantic psutil rich PyYAML requests fastapi==0.92.0 uvicorn==0.17.6 python-multipart python-pam itsdangerous==2.1.2 jinja2 aiofiles==23.1.0 --break-system-packages
 ```
 
 Or let the run script handle dependencies:
@@ -28,12 +28,12 @@ cd dvmfnemgmt
 
 ```bash
 # Option A: Use executable wrappers
-./run           # Auto-detect best interface
+./run           # Start the CLI
 
 # Option B: Use Python module syntax
 python3 -m dvmfnemgmt
 python3 -m dvmfnemgmt --mode cli
-python3 -m dvmfnemgmt --mode tui
+python3 -m dvmfnemgmt --mode web
 ```
 
 #### Step 3 (Optional): Create Symlinks for System-Wide Access
@@ -49,7 +49,7 @@ dvmmgmt
 
 The tool reads configuration from `/opt/console.conf` (bash-style) by default.
 
-A full example configuration is provided in [config.example.conf](config.example.conf).
+A full example configuration is provided in [console.example.conf](console.example.conf).
 
 Example `/opt/console.conf`:
 ```bash
@@ -60,9 +60,12 @@ SYSTEM_ACL="RPT1234"
 # File Paths
 SYSTEM_TGID_ACL_FILE="/opt/dvm/talkgroup_rules.yml"
 
-# Log Configuration (for call record querying)
+# Log Configuration
 LOG_FILE="/var/log/syslog"
 LOG_PREFIX_SYSTEM="DVM-FNE"
+
+# Optional existing FNE SQLite metrics database for completed calls
+# METRICS_DB_FILE="/opt/dvm/metrics.db"
 ```
 
 ## Usage
@@ -74,7 +77,7 @@ If you're using the direct execution method:
 ```bash
 cd /path/to/dvmfnemgmt
 
-# Auto-detect best interface
+# Start the CLI
 ./run
 ```
 

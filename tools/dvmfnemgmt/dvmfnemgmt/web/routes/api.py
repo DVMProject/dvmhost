@@ -22,6 +22,7 @@ import html
 import json
 import os
 import re
+import sqlite3
 import shlex
 import subprocess
 import sys
@@ -30,7 +31,7 @@ from urllib.parse import parse_qs
 from pathlib import Path
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from markupsafe import Markup
 
@@ -38,6 +39,8 @@ from dvmfnemgmt.core.api_client import DVMAPIClient
 from dvmfnemgmt.core.config import ConsoleConfig, FNEHealthTargetConfig
 from dvmfnemgmt.core.config_file_manager import ConfigFileManager
 from dvmfnemgmt.core.process_manager import ProcessManager
+from dvmfnemgmt.operations.call_records import CallRecordManager, load_call_record_names
+from dvmfnemgmt.operations.fne_health import collect_fne_health
 from dvmfnemgmt.operations.peers import PeerManager
 from dvmfnemgmt.operations.radio_ids import RadioIDManager
 from dvmfnemgmt.operations.talkgroups import TalkgroupManager
@@ -164,41 +167,7 @@ def _err(message: str) -> Response:
     return Response(status_code=200, headers=_toast(message, "error"))
 
 
-def _collect_fne_health(target: FNEHealthTargetConfig, timeout: int) -> dict[str, Any]:
-    """Collect and normalize one FNE health response without exposing credentials."""
-    client = DVMAPIClient(
-        host=target.host,
-        port=target.port,
-        password=target.password,
-        use_ssl=target.use_ssl,
-        verify_ssl=target.verify_ssl,
-        timeout=float(timeout),
-        max_retries=0,
-    )
-    result = client.call("fne-health")
-    health = result.get("health") if isinstance(result, dict) else None
-    if isinstance(result, dict) and result.get("success", False) and isinstance(health, dict):
-        normalized = dict(health)
-        normalized["overall"] = str(normalized.get("overall") or "unknown").lower()
-        normalized.setdefault("reasonCodes", [])
-        normalized.setdefault("reasons", [])
-    else:
-        detail = "FNE health API did not return health data"
-        if isinstance(result, dict):
-            detail = str(result.get("error") or result.get("message") or detail)
-        normalized = {
-            "overall": "unreachable",
-            "reasonCodes": ["REST_API_UNREACHABLE"],
-            "reasons": [detail],
-        }
-
-    return {
-        "id": target.id,
-        "name": target.name,
-        "endpoint": f"{'https' if target.use_ssl else 'http'}://{target.host}:{target.port}",
-        "health": normalized,
-    }
-
+_collect_fne_health = collect_fne_health
 
 def _resolve_log_source(cfg: ConsoleConfig, log_type: str) -> tuple[Path, str]:
     """Resolve the backing log file and prefix mode for a web log type."""
@@ -699,7 +668,7 @@ async def get_connected_peers(request: Request, scope: str = "system"):
 
     peers = []
     try:
-        # Primary command used by CLI/TUI; fallback retained for older builds.
+        # Primary command used by CLI; fallback retained for older builds.
         result = await asyncio.to_thread(api_client.call, "fne-peerlist")
         if not result.get("success", True):
             result = await asyncio.to_thread(api_client.call, "fne-peer-query")
@@ -967,40 +936,13 @@ def _extract_loaded_tg_status(result: dict) -> tuple[dict[tuple[str, str], dict[
     return status_map, None, True
 
 
-def _parse_bool_flag(value: str) -> bool:
-    return value.strip().lower() in {"1", "true", "yes", "on"}
-
 
 def _extract_rid_entries(path: Path) -> list[dict[str, Any]]:
-    """Extract radio ID entries from a RID ACL CSV file."""
-    entries: list[dict[str, Any]] = []
-    with path.open(newline="") as fh:
-        for row in csv.reader(fh):
-            if not row:
-                continue
-
-            first_col = row[0].strip() if row[0] is not None else ""
-            if not first_col or first_col.startswith("#"):
-                continue
-
-            normalized = [col.strip() for col in row]
-            while len(normalized) < 7:
-                normalized.append("")
-
-            allowed_kids = [kid for kid in normalized[6].split("|") if kid]
-            entries.append({
-                "rid": first_col,
-                "enabled": _parse_bool_flag(normalized[1]) if len(normalized) > 1 else False,
-                "alias": normalized[2],
-                "ip_address": normalized[3],
-                "can_request_keys": _parse_bool_flag(normalized[4]),
-                "can_rekey": _parse_bool_flag(normalized[5]),
-                "allowed_kids": allowed_kids,
-                "allowed_kids_display": " | ".join(allowed_kids),
-            })
-
+    """Render configured system RID entries using the shared ACL parser."""
+    entries = RadioIDManager.parse_configured_file(path)
+    for entry in entries:
+        entry["allowed_kids_display"] = " | ".join(entry["allowed_kids"])
     return entries
-
 
 @router.get("/talkgroups/{system}", response_class=HTMLResponse)
 async def list_talkgroups(request: Request, system: str):
@@ -1443,7 +1385,7 @@ async def run_console_command(
             "output": "Command cannot be empty.",
         })
 
-    if raw_command.lower() in {"exit", "quit", "tui", "talkgroup", "shell"}:
+    if raw_command.lower() in {"exit", "quit", "talkgroup", "shell"}:
         return _frag(request, "fragments/console_output_entry.html", {
             "timestamp": datetime.now().strftime("%H:%M:%S"),
             "command": raw_command,
@@ -1525,4 +1467,84 @@ async def get_log(
         "log_lines": rendered_lines,
         "log_type": log_type,
     })
+
+
+_load_call_record_names = load_call_record_names
+
+@router.get("/call-records", response_class=HTMLResponse)
+async def call_records(
+    request: Request,
+    tgid: str = Query(""),
+    peer_id: str = Query(""),
+    mode: str = Query(""),
+    start_time: str = Query(""),
+    end_time: str = Query(""),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+):
+    cfg = _cfg(request)
+    manager = CallRecordManager(metrics_db_file=str(cfg.metrics_db_file) if cfg.metrics_db_file else None)
+    try:
+        def optional_id(value: str, label: str) -> Optional[int]:
+            clean_value = value.strip()
+            if not clean_value:
+                return None
+            parsed = int(clean_value)
+            if parsed < 0:
+                raise ValueError(f"{label} must not be negative.")
+            return parsed
+
+        parsed_tgid = optional_id(tgid, "Talkgroup ID")
+        parsed_peer_id = optional_id(peer_id, "Peer ID")
+        parsed_start = datetime.fromisoformat(start_time) if start_time.strip() else None
+        parsed_end = datetime.fromisoformat(end_time) if end_time.strip() else None
+    except (TypeError, ValueError) as exc:
+        return _frag(request, "fragments/call_record_list.html", {
+            "calls": [], "error": str(exc), "page": 1,
+            "page_size": page_size, "total": 0, "total_pages": 0,
+        })
+
+    clean_mode = mode.strip() or None
+    allowed_modes = {"Analog", "DMR", "NXDN", "P25", "P25 Phase 2"}
+    if clean_mode is not None and clean_mode not in allowed_modes:
+        return _frag(request, "fragments/call_record_list.html", {
+            "calls": [], "error": "Unsupported call mode.", "page": 1,
+            "page_size": page_size, "total": 0, "total_pages": 0,
+        })
+    if parsed_start is not None and parsed_end is not None and (parsed_start.tzinfo is None) != (parsed_end.tzinfo is None):
+        return _frag(request, "fragments/call_record_list.html", {
+            "calls": [], "error": "Use the same timezone format for both times.", "page": 1,
+            "page_size": page_size, "total": 0, "total_pages": 0,
+        })
+    if parsed_start is not None and parsed_end is not None and parsed_start > parsed_end:
+        return _frag(request, "fragments/call_record_list.html", {
+            "calls": [], "error": "Start time must not be after end time.", "page": 1,
+            "page_size": page_size, "total": 0, "total_pages": 0,
+        })
+
+    try:
+        calls, total = await asyncio.to_thread(
+            manager.query_completed_calls,
+            parsed_tgid, parsed_peer_id, clean_mode,
+            parsed_start, parsed_end, page, page_size,
+        )
+        total_pages = (total + page_size - 1) // page_size
+        if total_pages and page > total_pages:
+            page = total_pages
+            calls, total = await asyncio.to_thread(
+                manager.query_completed_calls,
+                parsed_tgid, parsed_peer_id, clean_mode,
+                parsed_start, parsed_end, page, page_size,
+            )
+        rid_names, tg_names = await asyncio.to_thread(_load_call_record_names, cfg)
+        return _frag(request, "fragments/call_record_list.html", {
+            "calls": calls, "error": "", "page": page, "page_size": page_size,
+            "total": total, "total_pages": total_pages,
+            "rid_names": rid_names, "tg_names": tg_names,
+        })
+    except (FileNotFoundError, OSError, sqlite3.Error, ValueError) as exc:
+        return _frag(request, "fragments/call_record_list.html", {
+            "calls": [], "error": str(exc), "page": 1, "page_size": page_size,
+            "total": 0, "total_pages": 0,
+        })
 

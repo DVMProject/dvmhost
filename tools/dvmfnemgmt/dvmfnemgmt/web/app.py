@@ -210,10 +210,12 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         https_only=secure_cookie,
     )
 
+    app.state.topology_history_cache = {"loadedAt": 0.0, "calls": [], "database": None}
+    app.state.topology_history_lock = asyncio.Lock()
     app.state.config = config
     app.state.templates = templates
     app.state.federation = FederationManager(config)
-    app.state.system_watch = SystemWatchBridge(config) if config.system_watch_enabled else None
+    app.state.system_watch = SystemWatchBridge(config)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     hostname = socket.gethostname()
@@ -339,6 +341,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             and (path.startswith("/api/") or path.startswith("/stream/"))
             and not path.startswith("/api/federation/")
             and not path.startswith("/api/system-watch/")
+            and not path.startswith("/stream/topology")
             and _is_authenticated(request)
         ):
             target = fed.selected_target_from_request(request)
@@ -418,6 +421,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
 
     app.include_router(api.router, prefix="/api", dependencies=[Depends(_require_api_auth)])
     app.include_router(stream.router, prefix="/stream", dependencies=[Depends(_require_api_auth)])
+    app.include_router(stream.public_router, prefix="/stream")
 
     @app.on_event("startup")
     async def _startup_system_watch() -> None:
@@ -613,6 +617,20 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             return auth_redirect
         return templates.TemplateResponse("connected_peers.html", _ctx(request, "connected-peers"))
 
+    @app.get("/topology", response_class=HTMLResponse)
+    async def topology_page(request: Request):
+        return templates.TemplateResponse("topology.html", {
+            "request": request,
+            "root_path": _request_root(request),
+        })
+
+    @app.get("/call-records", response_class=HTMLResponse)
+    async def call_records_page(request: Request):
+        auth_redirect = _require_page_auth(request)
+        if auth_redirect:
+            return auth_redirect
+        return templates.TemplateResponse("call_records.html", _ctx(request, "call-records"))
+
     @app.get("/system-watch", response_class=HTMLResponse)
     async def system_watch_page(request: Request):
         if not config.system_watch_enabled:
@@ -674,7 +692,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
     @app.websocket("/ws/system-watch")
     async def system_watch_ws(websocket: WebSocket):
         relay: Optional[SystemWatchBridge] = websocket.app.state.system_watch
-        if relay is None:
+        if not config.system_watch_enabled or relay is None:
             await websocket.close(code=4404)
             return
 
@@ -693,6 +711,25 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             pass
         finally:
             await relay.remove_client(websocket)
+
+    @app.websocket("/ws/topology")
+    async def topology_ws(websocket: WebSocket):
+        """Expose a public, read-only subset of SysView events for topology."""
+        relay: Optional[SystemWatchBridge] = websocket.app.state.system_watch
+        if relay is None:
+            await websocket.close(code=4404)
+            return
+
+        await websocket.accept()
+        await relay.add_public_client(websocket)
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await relay.remove_public_client(websocket)
+
 
     @app.websocket("/ws/console")
     async def console_ws(websocket: WebSocket):

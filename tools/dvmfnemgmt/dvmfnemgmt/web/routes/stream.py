@@ -13,20 +13,235 @@ DVM FNE CLI/Web UI Management Platform - SSE Streaming Routes
 """
 
 import asyncio
+import json
+import sqlite3
 import glob
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, AsyncIterator, Mapping
+from typing import Any, AsyncIterator, Iterable, List, Mapping, Optional
 
 import aiofiles
 from fastapi import APIRouter, Request
 from starlette.responses import StreamingResponse
 
 from dvmfnemgmt.core.config import ConsoleConfig
+from dvmfnemgmt.operations.call_records import CallRecordManager, load_call_record_names
 from dvmfnemgmt.web.federation import FederationManager
 
 router = APIRouter()
+public_router = APIRouter()
+_TOPOLOGY_HISTORY_WINDOW_MS = 2 * 60 * 60 * 1000
+_TOPOLOGY_HISTORY_LIMIT = 5000
+_TOPOLOGY_HISTORY_CACHE_SEC = 30
+
+
+async def _collect_topology_snapshot(
+    cfg: ConsoleConfig,
+    sections: Optional[Iterable[str]] = None,
+) -> dict:
+    """Collect the read-only FNE data used by the topology display."""
+    from dvmfnemgmt.core.api_client import DVMAPIClient
+
+    client = DVMAPIClient(
+        host=cfg.api_host,
+        port=cfg.system_port,
+        password=cfg.system_acl,
+    )
+    commands = {
+        "status": "status",
+        "version": "version",
+        "peers": "fne-peerlist",
+        "talkgroups": "fne-tgidlist",
+        "stats": "fne-stats",
+        "spanningTree": "fne-spanning-tree",
+        "affiliations": "fne-affs",
+        "grants": "fne-grants",
+    }
+
+    selected = list(commands) if sections is None else [
+        section for section in sections if section in commands
+    ]
+
+    def _collect_commands() -> List[dict]:
+        results = []
+        for section in selected:
+            try:
+                result = client.call(commands[section])
+                results.append(
+                    result if isinstance(result, dict) else {"success": False}
+                )
+            except Exception as exc:
+                results.append({"success": False, "error": str(exc)})
+        return results
+
+    # DVMAPIClient serializes authentication and requests per FNE endpoint.
+    # Queue the complete collection as one worker job rather than occupying one
+    # thread-pool worker per command while they wait on the endpoint lock.
+    results = await asyncio.to_thread(_collect_commands)
+    snapshot = dict(zip(selected, results))
+    snapshot["fetchedAt"] = int(time.time() * 1000)
+    snapshot["online"] = any(
+        payload.get("success", True)
+        for payload in results
+        if isinstance(payload, dict)
+    )
+    return snapshot
+
+
+def _public_topology_snapshot(snapshot: dict) -> dict:
+    """Remove private endpoint and configuration data from a topology snapshot."""
+    def _tree_node(node: Any) -> dict:
+        if not isinstance(node, dict):
+            return {}
+        return {
+            "id": node.get("id"),
+            "masterId": node.get("masterId"),
+            "identity": node.get("identity"),
+            "children": [_tree_node(child) for child in node.get("children", []) if isinstance(child, dict)],
+        }
+
+    peer_fields = {"peerId", "parentPeerId", "connected", "pingsReceived"}
+    stat_fields = {
+        "peerId", "masterId", "lastPing", "pingsReceived", "missedMetadataUpdates",
+        "isConsole", "isSysView", "isNeighbor", "isReplica",
+    }
+    grant_fields = {
+        "peerId", "srcId", "dstId", "tgid", "src", "dst", "streamId",
+        "slot", "channelNo", "mode", "group",
+    }
+
+    peers = []
+    for peer in snapshot.get("peers", {}).get("peers", []):
+        if not isinstance(peer, dict):
+            continue
+        public_peer = {key: peer[key] for key in peer_fields if key in peer}
+        voice_channels = peer.get("voiceChannels")
+        if isinstance(voice_channels, list):
+            public_peer["voiceChannels"] = [
+                channel_id for channel_id in voice_channels
+                if isinstance(channel_id, int) and channel_id > 0
+            ]
+        config = peer.get("config")
+        if isinstance(config, dict):
+            public_peer["config"] = {
+                key: config[key]
+                for key in (
+                    "identity", "software", "conventionalPeer", "externalPeer",
+                    "consolePeer", "sysView", "dmrTSCCEnable", "dmrCC",
+                    "p25CtrlEnable", "p25CC", "nxdnCtrlEnable", "nxdnCC",
+                )
+                if key in config
+            }
+        peers.append(public_peer)
+
+    stats = [
+        {key: item[key] for key in stat_fields if key in item}
+        for item in snapshot.get("stats", {}).get("peerStats", [])
+        if isinstance(item, dict)
+    ]
+    affiliations = []
+    affiliation_count = 0
+    source_peers = {}
+    for item in snapshot.get("affiliations", {}).get("affiliations", []):
+        if not isinstance(item, dict):
+            continue
+        peer_affiliations = item.get("affiliations", [])
+        if not isinstance(peer_affiliations, list):
+            peer_affiliations = []
+        tgids = sorted({
+            int(affiliation.get("dstId"))
+            for affiliation in peer_affiliations
+            if isinstance(affiliation, dict) and affiliation.get("dstId") is not None
+        })
+        affiliation_count += len(peer_affiliations)
+        for affiliation in peer_affiliations:
+            if isinstance(affiliation, dict) and affiliation.get("srcId") is not None:
+                source_peers[int(affiliation["srcId"])] = item.get("peerId")
+        affiliations.append({"peerId": item.get("peerId"), "tgids": tgids})
+
+    grants = []
+    for item in snapshot.get("grants", {}).get("grants", []):
+        if not isinstance(item, dict):
+            continue
+        public_grant = {key: item[key] for key in grant_fields if key in item}
+        try:
+            source_id = int(item.get("srcId"))
+        except (TypeError, ValueError):
+            source_id = None
+        try:
+            source_peer = int(item.get("peerId") or item.get("ssrc") or 0)
+        except (TypeError, ValueError):
+            source_peer = 0
+        if source_peer <= 0:
+            source_peer = source_peers.get(source_id)
+        if source_peer is not None:
+            public_grant["peerId"] = source_peer
+        grants.append(public_grant)
+
+    talkgroups = []
+    for item in snapshot.get("talkgroups", {}).get("tgs", []):
+        if not isinstance(item, dict):
+            continue
+        source = item.get("source") if isinstance(item.get("source"), dict) else {}
+        config = item.get("config") if isinstance(item.get("config"), dict) else {}
+        try:
+            tgid = int(source.get("tgid"))
+            slot = int(source.get("slot", 0))
+        except (TypeError, ValueError):
+            continue
+        rule = {
+            "tgid": tgid,
+            "slot": slot,
+            "active": bool(config.get("active", True)),
+            "affiliated": bool(config.get("affiliated", False)),
+        }
+        for key in ("inclusion", "exclusion", "always"):
+            values = config.get(key, [])
+            rule[key] = [value for value in values if isinstance(value, int) and value > 0] if isinstance(values, list) else []
+        talkgroups.append(rule)
+
+    status = snapshot.get("status", {})
+    version = snapshot.get("version", {})
+    tree = snapshot.get("spanningTree", {}).get("masterTree", [])
+    summary_stats = snapshot.get("stats", {})
+    return {
+        "online": bool(snapshot.get("online")),
+        "fetchedAt": snapshot.get("fetchedAt"),
+        "status": {
+            key: status[key]
+            for key in ("peerId", "identity")
+            if isinstance(status, dict) and key in status
+        },
+        "version": {
+            key: version[key]
+            for key in ("version", "appVersion")
+            if isinstance(version, dict) and key in version
+        },
+        "peers": {"peers": peers},
+        "stats": {
+            "peerStats": stats,
+            **{
+                key: summary_stats[key]
+                for key in (
+                    "totalCallsProcessed", "totalCallCollisions",
+                    "ridTotalEntries", "tgTotalEntries",
+                )
+                if isinstance(summary_stats, dict) and isinstance(summary_stats.get(key), int)
+            },
+        },
+        "spanningTree": {"masterTree": [_tree_node(node) for node in tree if isinstance(node, dict)]},
+        "grants": {"grants": grants},
+        "talkgroups": talkgroups,
+        "affiliations": {"affiliations": affiliations},
+        "sourcePeers": [
+            {"srcId": src_id, "peerId": peer_id}
+            for src_id, peer_id in sorted(source_peers.items())
+        ],
+        "affiliationCount": affiliation_count,
+    }
+
+
 
 
 def _encode_sse(message: Mapping[str, Any]) -> str:
@@ -273,8 +488,8 @@ async def stream_status(request: Request):
 
     import socket
     import json
-    from dvm_mgmt.core.process_manager import ProcessManager
-    from dvm_mgmt.core.api_client import DVMAPIClient
+    from dvmfnemgmt.core.process_manager import ProcessManager
+    from dvmfnemgmt.core.api_client import DVMAPIClient
 
     cfg = _cfg(request)
     templates = request.app.state.templates
@@ -328,39 +543,13 @@ async def stream_affiliations(request: Request):
     cfg = _cfg(request)
     templates = request.app.state.templates
 
-    # Build name lookup tables once per connection (best-effort)
-    rid_names: dict = {}
-    tg_names: dict = {}
-    try:
-        import csv as _csv
-        rid_path = cfg.system_rid_acl_file
-        if rid_path and rid_path.exists():
-            with open(rid_path, newline="") as fh:
-                for row in _csv.reader(fh):
-                    if not row or row[0].startswith("#"):
-                        continue
-                    rid = row[0].strip()
-                    alias = row[2].strip() if len(row) > 2 else ""
-                    if alias:
-                        rid_names[rid] = alias
-    except Exception:
-        pass
-    try:
-        import yaml as _yaml
-        tg_path = cfg.system_tgid_acl_file
-        if tg_path and tg_path.exists():
-            data = _yaml.safe_load(tg_path.read_text()) or {}
-            for entry in data.get("groupVoice", []):
-                src = entry.get("source", {})
-                tgid = str(src.get("tgid", ""))
-                label = entry.get("name") or entry.get("alias") or ""
-                if tgid and label:
-                    tg_names[tgid] = label
-    except Exception:
-        pass
+    # Resolve the same optional system ACL names used by CLI and web call records.
+    rid_names, tg_names = await asyncio.to_thread(load_call_record_names, cfg)
+    rid_names = {str(rid): name for rid, name in rid_names.items()}
+    tg_names = {str(tgid): name for tgid, name in tg_names.items()}
 
     async def event_generator():
-        from dvm_mgmt.core.api_client import DVMAPIClient
+        from dvmfnemgmt.core.api_client import DVMAPIClient
         api_client = DVMAPIClient(
             host=cfg.api_host, port=cfg.system_port,
             password=cfg.system_acl,
@@ -390,4 +579,98 @@ async def stream_affiliations(request: Request):
             await asyncio.sleep(30)
 
     return _event_source_response(event_generator())
+
+
+@public_router.get("/topology")
+async def stream_topology(request: Request):
+    """Stream cached FNE topology snapshots as a WebSocket fallback."""
+    relay = getattr(request.app.state, "system_watch", None)
+
+    async def event_generator():
+        previous_sections: dict[str, Any] = {}
+        previous_fetched_at: Optional[int] = None
+        delta_sections = (
+            "peers",
+            "spanningTree",
+            "talkgroups",
+            "affiliations",
+            "sourcePeers",
+            "channels",
+        )
+
+        while True:
+            if await request.is_disconnected():
+                break
+
+            snapshot = relay.topology_data_snapshot() if relay is not None else None
+            if snapshot is None:
+                await asyncio.sleep(0.25)
+                continue
+            fetched_at = snapshot.get("fetchedAt")
+            if fetched_at == previous_fetched_at:
+                await asyncio.sleep(0.25)
+                continue
+            previous_fetched_at = fetched_at
+            if relay is not None:
+                snapshot["channels"] = relay.topology_snapshot_message().get("channels", [])
+
+            # Send large, slow-changing sections only when their content changes.
+            # The browser merges omitted sections with its preceding snapshot.
+            for section in delta_sections:
+                if section not in snapshot:
+                    continue
+                value = snapshot[section]
+                if section in previous_sections and previous_sections[section] == value:
+                    snapshot.pop(section)
+                else:
+                    previous_sections[section] = value
+
+            yield {"data": json.dumps(snapshot, separators=(",", ":"))}
+            await asyncio.sleep(5)
+
+    return _event_source_response(event_generator())
+
+
+@public_router.get("/topology/history")
+async def topology_history(request: Request):
+    """Return a small, read-only completed-call seed for topology analytics."""
+    cfg = _cfg(request)
+    now_ms = int(time.time() * 1000)
+    since_ms = now_ms - _TOPOLOGY_HISTORY_WINDOW_MS
+    cache = request.app.state.topology_history_cache
+    database = str(cfg.metrics_db_file) if cfg.metrics_db_file else None
+    async with request.app.state.topology_history_lock:
+        cache_age = time.monotonic() - float(cache["loadedAt"])
+        if cache["database"] != database or not cache["loadedAt"] or cache_age >= _TOPOLOGY_HISTORY_CACHE_SEC:
+            manager = CallRecordManager(metrics_db_file=str(cfg.metrics_db_file) if cfg.metrics_db_file else None)
+            try:
+                calls = await asyncio.to_thread(
+                    manager.query_recent_calls, since_ms, _TOPOLOGY_HISTORY_LIMIT, 200
+                )
+            except (FileNotFoundError, OSError, sqlite3.Error, ValueError):
+                calls = []
+            cache["database"] = database
+            cache["calls"] = calls
+            cache["loadedAt"] = time.monotonic()
+        else:
+            calls = cache["calls"]
+    return {
+        "generatedAt": now_ms,
+        "since": since_ms,
+        "calls": [
+            {
+                "startedAt": int(call.start_time.timestamp() * 1000),
+                "endedAt": int(call.end_time.timestamp() * 1000),
+                "durationMs": call.duration_ms,
+                "mode": call.mode,
+                "srcId": call.source_id,
+                "dstId": call.dest_id,
+                "peerId": call.peer_id,
+                "forwardedPeerIds": list(call.forwarded_peer_ids),
+                "streamId": call.stream_id,
+                "slot": call.slot,
+            }
+            for call in calls
+        ],
+    }
 

@@ -1,0 +1,92 @@
+<!--
+SPDX-License-Identifier: GPL-2.0-only
+/**
+* Digital Voice Modem - FNE CLI/Web UI Management Platform
+* GPLv2 Open Source. Use is subject to license terms.
+* DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+*
+*  Copyright (C) 2026 DVMProject Authors
+*
+*/
+-->
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
+    <title>Network Topology — Digital Voice Modem - FNE Management</title>
+    <link rel="stylesheet" href="{{ root_path | default('', true) }}/static/css/topology.css?v=10">
+</head>
+<body class="topology-public-body">
+<div id="topology-app" data-root-path="{{ root_path | default('', true) }}" class="topology-shell">
+    <section class="topology-header">
+        <div>
+            <p class="topology-kicker topology-kicker-clock"><span class="topology-kicker-label">FNE network observability</span> <span class="topology-kicker-divider" aria-hidden="true">·</span>
+                <svg class="topology-clock-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <time id="topology-clock" class="topology-clock" aria-label="Current local time">--:--:--</time>
+                <span id="topology-animation-mode" class="topology-animation-mode" role="group" aria-label="Topology animation detail">
+                    <button type="button" data-animation-mode="minimal" aria-pressed="false">Minimal</button>
+                    <button type="button" data-animation-mode="fancy" aria-pressed="true">Fancy</button>
+                </span>
+            </p>
+            <h1>Network Topology</h1>
+            <p id="topology-version" class="topology-muted">Connecting to the system FNE…</p>
+        </div>
+        <div class="topology-summary" aria-label="Network summary">
+            <div class="topology-summary-peer"><span id="topology-peer-count">—</span><small>Connected peers</small></div>
+            <div class="topology-summary-primary"><span id="topology-grant-count">—</span><small>Active grants</small></div>
+            <div class="topology-summary-primary"><span id="topology-aff-count">—</span><small>Affiliations</small></div>
+            <div class="topology-summary-secondary"><span id="topology-call-count">—</span><small>Total calls</small></div>
+            <div class="topology-summary-secondary"><span id="topology-collision-count">—</span><small>Call collisions</small></div>
+            <div class="topology-summary-tertiary"><span id="topology-rid-count">—</span><small>Total radio IDs</small></div>
+            <div class="topology-summary-tertiary"><span id="topology-tg-count">—</span><small>Total talkgroups</small></div>
+        </div>
+        <div class="topology-header-status">
+            <div id="topology-link-state" class="topology-link-state" role="status">Connecting</div>
+        </div>
+    </section>
+
+    <div class="topology-grid">
+        <section class="topology-stage" aria-label="Interactive FNE network topology">
+            <canvas id="topology-background" aria-hidden="true"></canvas>
+            <canvas id="topology-canvas"></canvas>
+            <output id="topology-fps" class="topology-fps" aria-label="Topology rendering frame rate">— FPS</output>
+            <div id="topology-empty" class="topology-empty" hidden>No topology data is available.</div>
+            <div class="topology-map-controls" aria-label="Map controls">
+                <button id="topology-zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+                <button id="topology-zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+                <button id="topology-fit" type="button" title="Center network" aria-label="Center network">Center</button>
+            </div>
+            <p id="topology-map-help" class="topology-map-help">Scroll to zoom · drag to pan · double-click to fit</p>
+            <div class="topology-legend" aria-label="Topology legend">
+                <span><i class="legend-core"></i>FNE</span>
+                <span><i class="legend-peer"></i>Peer</span>
+                <span><i class="legend-console"></i>Console</span>
+                <span><i class="legend-control"></i>Control Channel</span>
+                <span><i class="legend-site"></i>Multi-Channel Site</span>
+                <span><i class="legend-origin"></i>Transmitting</span>
+                <span><i class="legend-receive"></i>Receiving</span>
+            </div>
+        </section>
+
+        <aside class="topology-roster">
+            <div class="topology-roster-title">
+                <div><p class="topology-kicker">Live inventory</p><h2>Peers</h2></div>
+                <label>Filter <input id="topology-filter" type="search" placeholder="Name or peer ID"></label>
+            </div>
+            <div id="topology-peer-list" class="topology-peer-list" aria-live="polite"></div>
+        </aside>
+    </div>
+
+    <section class="topology-activity" aria-label="Active talkgroups">
+        <span class="topology-activity-label">Active TGs</span>
+        <div id="topology-grants" class="topology-grants"><span class="topology-grant-empty">No active grants</span></div>
+    </section>
+</div>
+<script src="{{ root_path | default('', true) }}/static/js/topology.js?v=27" defer></script>
+<script src="{{ root_path | default('', true) }}/static/js/topology-effects.js?v=5" defer></script>
+</body>
+</html>

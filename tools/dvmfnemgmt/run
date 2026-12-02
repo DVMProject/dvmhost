@@ -9,7 +9,7 @@
 #*
 #*/
 """
-DVM FNE CLI/Web UI Management - Standalone executable wrapper (auto-detect mode)
+DVM FNE CLI/Web UI Management - Standalone executable wrapper (CLI by default)
 Run directly without pip install: ./run
 """
 import sys

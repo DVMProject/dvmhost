@@ -128,7 +128,7 @@ SPDX-License-Identifier: GPL-2.0-only
         form.addEventListener('submit', function (event) {
             event.preventDefault();
             const command = (input.value || '').trim();
-            const blocked = ['exit', 'quit', 'tui', 'talkgroup', 'shell', 'profile edit', 'profile edit-global', '--tail'];
+            const blocked = ['exit', 'quit', 'talkgroup', 'shell', 'profile edit', 'profile edit-global', '--tail'];
             const match = blocked.some(substring => command.toLowerCase().includes(substring));
             if (match) {
                 appendStatus(`Command: '${command.toLowerCase()}' is disabled in browser console.`);

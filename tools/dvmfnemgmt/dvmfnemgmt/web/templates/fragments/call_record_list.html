@@ -1,0 +1,48 @@
+<!-- fragments/call_record_list.html -->
+{% if error %}
+<div class="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{{ error }}</div>
+{% elif calls %}
+<div class="overflow-x-auto">
+    <table class="w-full min-w-[68rem] text-sm">
+        <thead><tr class="border-b text-left text-xs font-semibold uppercase tracking-wider text-foreground">
+            <th class="px-3 py-2">Start</th><th class="px-3 py-2">End</th>
+            <th class="px-3 py-2 text-right">Duration</th><th class="px-3 py-2">Mode</th>
+            <th class="px-3 py-2 text-right">RID</th><th class="px-3 py-2 text-right">TGID</th>
+            <th class="px-3 py-2 text-right">Peer</th><th class="px-3 py-2 text-right">Slot</th>
+            <th class="px-3 py-2 text-right">Stream</th>
+        </tr></thead>
+        <tbody class="divide-y">
+        {% for call in calls %}
+            <tr class="transition-colors hover:bg-muted/40">
+                <td class="whitespace-nowrap px-3 py-2 font-mono text-xs">{{ call.start_time.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                <td class="whitespace-nowrap px-3 py-2 font-mono text-xs">{{ call.end_time.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                <td class="px-3 py-2 text-right font-mono text-xs tabular-nums">{{ '%.1f' | format(call.duration_ms / 1000) }}s</td>
+                <td class="px-3 py-2 text-xs text-cyan-400">{{ call.mode }}</td>
+                <td class="px-3 py-2 text-right text-xs">
+                    <span class="font-mono tabular-nums">{{ call.source_id }}</span>
+                    {% if rid_names.get(call.source_id) %}<span class="text-muted-foreground">({{ rid_names.get(call.source_id) }})</span>{% endif %}
+                </td>
+                <td class="px-3 py-2 text-right text-xs">
+                    <span class="font-mono tabular-nums">{{ call.dest_id }}</span>
+                    {% if tg_names.get(call.dest_id) %}<span class="text-muted-foreground">({{ tg_names.get(call.dest_id) }})</span>{% endif %}
+                </td>
+                <td class="px-3 py-2 text-right font-mono text-xs tabular-nums">{{ call.peer_id }}</td>
+                <td class="px-3 py-2 text-right font-mono text-xs">{{ call.slot if call.slot is not none else '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono text-xs tabular-nums">{{ call.stream_id }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<div class="mt-4 flex flex-col gap-2 border-t pt-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+    <span>{{ total }} matching completed call{{ 's' if total != 1 }} · Page {{ page }} of {{ total_pages }}</span>
+    <div class="flex gap-2">
+        <button class="h-8 rounded-md border px-3 disabled:cursor-not-allowed disabled:opacity-40"
+            {% if page <= 1 %}disabled{% else %}hx-get="/api/call-records" hx-include="#call-record-filters" hx-vals='{"page": {{ page - 1 }}}' hx-target="#call-record-results" hx-swap="innerHTML"{% endif %}>Previous</button>
+        <button class="h-8 rounded-md border px-3 disabled:cursor-not-allowed disabled:opacity-40"
+            {% if page >= total_pages %}disabled{% else %}hx-get="/api/call-records" hx-include="#call-record-filters" hx-vals='{"page": {{ page + 1 }}}' hx-target="#call-record-results" hx-swap="innerHTML"{% endif %}>Next</button>
+    </div>
+</div>
+{% else %}
+<div class="flex min-h-32 items-center justify-center text-sm text-muted-foreground">No completed calls matched these filters.</div>
+{% endif %}

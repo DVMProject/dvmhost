@@ -38,27 +38,6 @@ def format_dependency_error(exc: ImportError) -> str | None:
     return None
 
 
-def detect_terminal_capability() -> str:
-    """Detect if terminal supports TUI."""
-    try:
-        import os
-        if not sys.stdout.isatty():
-            return "cli"
-        term = os.environ.get("TERM", "")
-        if "dumb" in term or term == "":
-            return "cli"
-        try:
-            import shutil
-            columns, rows = shutil.get_terminal_size()
-            if columns < 80 or rows < 24:
-                return "cli"
-        except Exception:
-            return "cli"
-        return "tui"
-    except Exception:
-        return "cli"
-
-
 def main() -> int:
     """Main entry point for DVM FNE management tools."""
     parser = argparse.ArgumentParser(
@@ -66,7 +45,7 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  run                         # Auto-detect best interface
+  run                         # Start the CLI
   run --mode cli              # Force CLI mode
   run --mode web              # Start web interface (default port 8080)
   run --mode web --web-port 9090
@@ -81,8 +60,8 @@ Copyright (C) 2026 DVMProject Authors
     parser.add_argument(
         "--mode",
         choices=["cli", "web", "auto"],
-        default="auto",
-        help="Interface mode (default: auto-detect)",
+        default="cli",
+        help="Interface mode (default: cli; auto is a compatibility alias)",
     )
     parser.add_argument(
         "--config",
@@ -131,10 +110,8 @@ Copyright (C) 2026 DVMProject Authors
     args = parser.parse_args()
 
     mode = args.mode
-    if mode == "auto" and args.command:
+    if mode == "auto":
         mode = "cli"
-    elif mode == "auto":
-        mode = detect_terminal_capability()
 
     if args.debug:
         import logging

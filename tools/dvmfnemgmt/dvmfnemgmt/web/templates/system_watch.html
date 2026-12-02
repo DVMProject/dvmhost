@@ -150,6 +150,11 @@ SPDX-License-Identifier: GPL-2.0-only
                             border bg-background shadow-xs 
                             hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 
                             h-8 gap-1.5 rounded-md px-2">Pause</button>
+                    <label class="inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-input bg-transparent px-3 text-xs text-muted-foreground dark:bg-input/30">
+                        <input id="system-watch-control-events-hide-call-termination" type="checkbox" checked
+                            class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-cyan-500/50" />
+                        <span>Hide Call Term Opcode</span>
+                    </label>
                     <div class="min-w-0 flex-1">
                         <label for="system-watch-control-events-opcode-filter" class="sr-only">Filter opcode</label>
                         <input id="system-watch-control-events-opcode-filter" type="text" placeholder="Filter opcode (hex or dec)"
@@ -177,6 +182,7 @@ SPDX-License-Identifier: GPL-2.0-only
         const controlEventsTrace = document.getElementById('system-watch-control-events-trace');
         const controlEventsCount = document.getElementById('system-watch-control-events-count');
         const controlEventsPauseButton = document.getElementById('system-watch-control-events-pause');
+        const controlEventsHideCallTerminationInput = document.getElementById('system-watch-control-events-hide-call-termination');
         const controlEventsOpcodeFilterInput = document.getElementById('system-watch-control-events-opcode-filter');
         const callEventsPauseButton = document.getElementById('system-watch-call-events-pause');
         const callEventsSrcFilterInput = document.getElementById('system-watch-call-events-src-filter');
@@ -185,7 +191,7 @@ SPDX-License-Identifier: GPL-2.0-only
         const groupedOnlyInput = document.getElementById('system-watch-grouped-only');
         const collapseAllButton = document.getElementById('system-watch-collapse-all');
         const expandAllButton = document.getElementById('system-watch-expand-all');
-        if (!grid || !connection || !count || !last || !callEventsTrace || !callEventsCount || !controlEventsTrace || !controlEventsCount || !controlEventsPauseButton || !controlEventsOpcodeFilterInput || !callEventsPauseButton || !callEventsSrcFilterInput || !callEventsDstFilterInput || !filterInput || !groupedOnlyInput || !collapseAllButton || !expandAllButton) {
+        if (!grid || !connection || !count || !last || !callEventsTrace || !callEventsCount || !controlEventsTrace || !controlEventsCount || !controlEventsPauseButton || !controlEventsHideCallTerminationInput || !controlEventsOpcodeFilterInput || !callEventsPauseButton || !callEventsSrcFilterInput || !callEventsDstFilterInput || !filterInput || !groupedOnlyInput || !collapseAllButton || !expandAllButton) {
             return;
         }
 
@@ -223,6 +229,7 @@ SPDX-License-Identifier: GPL-2.0-only
         let callEventsSrcFilter = '';
         let callEventsDstFilter = '';
         let controlEventsPaused = false;
+        let controlEventsHideCallTermination = true;
         let controlEventsOpcodeFilter = '';
         let lastRenderAt = 0;
         let renderScheduled = false;
@@ -485,6 +492,10 @@ SPDX-License-Identifier: GPL-2.0-only
          * @return {boolean} - True if line should be displayed.
          */
         function controlEventMatchesFilter(lineEntry) {
+            if (controlEventsHideCallTermination && String(lineEntry.opcode || '') === '0F') {
+                return false;
+            }
+
             if (!controlEventsOpcodeFilter) {
                 return true;
             }
@@ -500,7 +511,7 @@ SPDX-License-Identifier: GPL-2.0-only
             const visibleLines = controlEventLines.filter(controlEventMatchesFilter);
             const visibleLineCount = visibleLines.length;
 
-            if (controlEventsOpcodeFilter) {
+            if (controlEventsOpcodeFilter || controlEventsHideCallTermination) {
                 controlEventsCount.textContent = `${visibleLineCount} shown / ${totalLineCount} lines`;
             } else {
                 controlEventsCount.textContent = `${totalLineCount} line${totalLineCount === 1 ? '' : 's'}`;
@@ -517,7 +528,7 @@ SPDX-License-Identifier: GPL-2.0-only
             }
 
             if (!visibleLineCount) {
-                controlEventsTrace.innerHTML = '<div class="px-4 py-3 text-slate-400">No control events match the opcode filter.</div>';
+                controlEventsTrace.innerHTML = '<div class="px-4 py-3 text-slate-400">No control events match the current filters.</div>';
                 return;
             }
 
@@ -552,6 +563,11 @@ SPDX-License-Identifier: GPL-2.0-only
          */
         function ingestControlEvent(eventPayload) {
             const opcodeCanonical = canonicalOpcode(hexValue(eventPayload.opcode, 2));
+
+            if (controlEventsHideCallTermination && opcodeCanonical === '0F') {
+                return;
+            }
+
             controlEventLines.push({
                 line: formatControlEventLine(eventPayload),
                 opcode: opcodeCanonical,
@@ -1146,7 +1162,7 @@ SPDX-License-Identifier: GPL-2.0-only
          */
         async function loadPeerAliases() {
             try {
-                const response = await fetch(normalizedRoot + '/api/system-watch/peer-aliases?system=system', {
+                const response = await fetch(normalizedRoot + '/api/system-watch/peer-aliases?system=both', {
                     credentials: 'same-origin',
                     headers: {
                         'Accept': 'application/json',
@@ -1617,6 +1633,11 @@ SPDX-License-Identifier: GPL-2.0-only
 
         controlEventsPauseButton.addEventListener('click', function () {
             controlEventsPaused = !controlEventsPaused;
+            renderControlEventsTrace();
+        });
+
+        controlEventsHideCallTerminationInput.addEventListener('change', function (event) {
+            controlEventsHideCallTermination = safeBool(event.target && event.target.checked);
             renderControlEventsTrace();
         });
 

@@ -21,7 +21,6 @@ def check_imports():
     
     modules = [
         ('cmd2', 'CLI framework'),
-        ('textual', 'TUI framework'),
         ('rich', 'Rich output'),
         ('pydantic', 'Configuration validation'),
         ('psutil', 'Process management'),
@@ -55,10 +54,12 @@ def check_modules():
         'dvmfnemgmt.core.api_client',
         'dvmfnemgmt.core.process_manager',
         'dvmfnemgmt.core.log_manager',
+        'dvmfnemgmt.operations.fne_health',
+        'dvmfnemgmt.operations.call_records',
+        'dvmfnemgmt.web.system_watch',
         'dvmfnemgmt.operations.radio_ids',
         'dvmfnemgmt.operations.talkgroups',
         'dvmfnemgmt.cli.cisco_cli',
-        'dvmfnemgmt.tui.app',
     ]
     
     all_ok = True

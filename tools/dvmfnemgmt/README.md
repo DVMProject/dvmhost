@@ -19,6 +19,9 @@ Run directly without pip install. See [Quick Start](#quick-start) below.
 - **Radio Operations**: RID inhibit/uninhibit, paging, and status checks
 - **Log Management**: System log viewing with filtering
 - **Talkgroup Management**: System talkgroup configuration
+- **FNE Health**: Shared CLI/dashboard health and alarm reporting
+- **Network Topology**: Live peers, sites, grants, channels, and recent call activity
+- **Call Records**: Read-only SQLite queries with filters and pagination
 - **No Installation Required**: Run directly with `./run` or install as package
 
 ## Quick Start
@@ -30,7 +33,7 @@ cd dvm_mgmt
 ./install.sh
 
 # Run directly
-./run            # Auto-detect best mode
+./run            # Start the CLI
 ```
 
 ## Usage
@@ -76,6 +79,8 @@ Open `http://<host>:8080` in a browser. Log in with a local Linux system account
 | `/` | Dashboard — system overview |
 | `/peers` | Peer configuration |
 | `/connected-peers` | Live connected peer status |
+| `/topology` | Public, read-only live network topology |
+| `/call-records` | Authenticated completed-call search in SQLite |
 | `/system-watch` | Live system watch peer status tiles |
 | `/edit-peers` | Edit peer entries |
 | `/talkgroups` | Talkgroup configuration |
@@ -99,7 +104,7 @@ Sessions expire after 12 hours of inactivity.
 ### Quick Launcher
 
 ```bash
-# Auto-detect best mode (TUI if terminal supports it, CLI otherwise)
+# Start the CLI
 run
 
 # Force specific mode
@@ -137,8 +142,7 @@ Define remote targets using indexed blocks:
 Notes:
 
 - Federation server-to-server authentication uses a single global shared secret with signed request headers.
-- In federated mode, mutating actions are intentionally limited to radio commands, service management, and backup operations.
-- Navigation visibility (full vs subprime pages) follows the selected target deployment type.
+- In federated mode, mutating actions are limited to radio commands, service management, and allowlisted configuration-file operations.
 
 ## Architecture
 
@@ -151,7 +155,7 @@ dvmfnemgmt/
 │   ├── routes/     # HTMX API endpoints and streaming
 │   ├── templates/  # Jinja2 HTML templates
 │   └── static/     # CSS, JS, and other static assets
-├── operations/     # Business logic (profiles, RIDs, TGs, logs)
+├── operations/     # Business logic (FNE health, calls, RIDs, TGs)
 └── utils/          # Utilities (network, formatting, shell)
 ```
 
@@ -162,3 +166,51 @@ This project is licensed under the GPLv2 License - see the [LICENSE](LICENSE) fi
 **THIS SOFTWARE MUST NEVER BE USED IN PUBLIC SAFETY OR LIFE SAFETY CRITICAL APPLICATIONS! This software project is provided solely for personal, non-commercial, hobbyist use; any commercial, professional, governmental, or other non-hobbyist use is strictly discouraged, fully unsupported and expressly disclaimed by the authors.**
 
 By using this software, you agree to indemnify, defend, and hold harmless the authors, contributors, and affiliated  parties from and against any and all claims, liabilities, damages, losses, or expenses (including reasonable  attorneys’ fees) arising out of or relating to any unlawful, unauthorized, or improper use of the software.
+
+## FNE health, topology, and call records
+
+Use `show fne health` for the same configured FNE health targets shown on the
+dashboard. With no explicit targets, the system FNE is used. Endpoint errors are
+reported as unreachable without displaying credentials.
+
+`/topology` opens a standalone, public, read-only view of the local system FNE.
+Its sanitized `/ws/topology` feed and `/stream/topology` SSE fallback omit API
+credentials, peer passwords, and network endpoint settings. REST snapshots are
+shared across viewers; SysView channel updates are batched. This view always
+shows the local FNE, independently of the selected federation target.
+`SYSTEM_WATCH_ENABLED=0` disables the System Watch page and SysView connection;
+topology still obtains its REST snapshots. Configure
+`SYSTEM_WATCH_WEBSOCKET_URL` for live channel and call events.
+
+Set `METRICS_DB_FILE="/opt/dvm/metrics.db"` in `console.conf` to an existing FNE
+SQLite metrics database, and enable SQLite metrics recording in the FNE itself.
+The default is unset. The management process needs read access to the database
+and any SQLite WAL/SHM files. It opens the database read-only and never creates
+or migrates it. `/call-records` requires login and supports TGID, originating peer,
+mode, completion-time range, and pagination (up to 100 rows). Missing configuration,
+missing files, and incompatible schemas are displayed as errors.
+
+CLI example: `show call-records --tgid 100 --mode P25 --page 1 --page-size 25`.
+CLI completion-time filters use `--start-time` and `--end-time` (inclusive
+ISO-8601 bounds). CLI and web call records resolve names from the system RID and
+talkgroup ACLs. `show radio-ids` displays the configured system RID entries.
+
+The topology history endpoint `/stream/topology/history` exposes at most 5,000
+completed calls from the last two hours, caches results for 30 seconds, and uses
+a bounded query deadline. Without an available database, topology remains live
+and starts with an empty call history.
+
+Federation remains specific to this public edition's `x-dvmmgmt-fed-*` signed
+headers; SKYNET federation headers are not accepted interchangeably.
+
+## Verification
+
+Install development dependencies with `pip install -e '.[dev]'`, then run
+`python -m unittest discover -s tests -v` from this directory. The tests use
+mock FNE responses, ASGI requests, and temporary SQLite fixtures; no live radio
+system is needed.
+
+The System Watch control-events panel hides Call Term opcode `0F` by default.
+Clear **Hide Call Term Opcode** to include newly arriving termination events.
+Hidden events are not added to the trace buffer. The opcode filter remains
+available alongside this toggle.

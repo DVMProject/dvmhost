@@ -114,7 +114,6 @@ SPDX-License-Identifier: GPL-2.0-only
             {% endif %}
 
             {% for label, service, color, desc in restarts %}
-            {% if not (is_subprime and service in ["las", "rc"]) %}
             <div x-data="{ confirm: false }"
                 class="flex flex-col gap-3 p-4 rounded-xl hover:border-{{ color }}-700 bg-card/50 border shadow-2xl">
                 <div>
@@ -151,7 +150,6 @@ SPDX-License-Identifier: GPL-2.0-only
                             h-8 gap-1.5 rounded-md px-2">Confirm</button>
                 </div>
             </div>
-            {% endif %}
             {% endfor %}
         </div>
     </div>

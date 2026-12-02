@@ -633,6 +633,8 @@ SPDX-License-Identifier: GPL-2.0-only
             <nav class="shrink-0 px-3 py-4 border-b">
                 {% set nav = [
                     ("dashboard", "/", "M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25"),
+                    ("topology", "/topology", "M4 6h16M6 6v12m12-12v12M4 18h16M12 6v12"),
+                    ("call-records", "/call-records", "M4 4h16v16H4zM4 9h16M4 14h16"),
                     ("system-watch", "/system-watch", "M4.5 4.5h5.25v5.25H4.5V4.5zm9.75 0h5.25v5.25h-5.25V4.5zM4.5 14.25h5.25v5.25H4.5v-5.25zm9.75 0h5.25v5.25h-5.25v-5.25z"),
                     ("connected-peers", "/connected-peers", "M3 9V15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15V9C21 6.17157 21 4.75736 20.1213 3.87868C19.2426 3 17.8284 3 15 3H9 M15 15V16H16V15H15ZM7.70711 6.29289C7.31658 5.90237 6.68342 5.90237 6.29289 6.29289C5.90237 6.68342 5.90237 7.31658 6.29289 7.70711L7.70711 6.29289ZM14 8V15H16V8H14ZM15 14H8V16H15V14ZM15.7071 14.2929L7.70711 6.29289L6.29289 7.70711L14.2929 15.7071L15.7071 14.2929Z"),
                     ("edit-peers", "/edit-peers", "M3 9V15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15V9C21 6.17157 21 4.75736 20.1213 3.87868C19.2426 3 17.8284 3 15 3H9 M15 15V16H16V15H15ZM7.70711 6.29289C7.31658 5.90237 6.68342 5.90237 6.29289 6.29289C5.90237 6.68342 5.90237 7.31658 6.29289 7.70711L7.70711 6.29289ZM14 8V15H16V8H14ZM15 14H8V16H15V14ZM15.7071 14.2929L7.70711 6.29289L6.29289 7.70711L14.2929 15.7071L15.7071 14.2929Z"),
@@ -649,7 +651,7 @@ SPDX-License-Identifier: GPL-2.0-only
                         {% for name, href, icon_d in nav %}
                         {% if not (name == 'system-watch' and not config.system_watch_enabled) %}
                         <li class="group/menu-item relative">
-                            <a href="{{ href }}" 
+                            <a href="{{ href }}"{% if name == 'topology' %} target="_blank" rel="noopener noreferrer"{% endif %}
                                 class="peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left outline-hidden ring-sidebar-ring transition-[width,height,padding] focus-visible:ring-2 
                                     disabled:pointer-events-none disabled:opacity-50 
                                     group-has-data-[sidebar=menu-action]/menu-item:pr-8 
@@ -668,7 +670,9 @@ SPDX-License-Identifier: GPL-2.0-only
                                     {% if page == name or (page == 'peers' and name in ('connected-peers', 'edit-peers')) %}
                                         text-primary-foreground
                                     {% endif %}">
-                                    {% if name == 'system-watch' %}System Watch
+                                    {% if name == 'topology' %}Network Topology
+                                    {% elif name == 'call-records' %}Call Records
+                                    {% elif name == 'system-watch' %}System Watch
                                     {% elif name == 'connected-peers' %}Connected Peers
                                     {% elif name == 'talkgroups' %}Configured Talkgroups
                                     {% elif name == 'radio-ids' %}Configured Radio IDs
@@ -776,7 +780,9 @@ SPDX-License-Identifier: GPL-2.0-only
                     {% if page != 'dashboard' %}
                     <span class="text-muted-foreground border-r border-muted-foreground">&nbsp;</span>
                     <span class="truncate text-muted-foreground font-medium capitalize">{% block breadcrumb %}
-                        {% if page == 'system-watch' %}System Watch
+                        {% if page == 'topology' %}Network Topology
+                        {% elif page == 'call-records' %}Call Records
+                        {% elif page == 'system-watch' %}System Watch
                         {% elif page == 'connected-peers' %}Connected Peers
                         {% elif page == 'talkgroups' %}Configured Talkgroups
                         {% elif page == 'radio-ids' %}Configured Radio IDs

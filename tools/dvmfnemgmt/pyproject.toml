@@ -13,7 +13,6 @@ requires-python = ">=3.8"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
-    "Environment :: Console :: Curses",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.8",
@@ -27,7 +26,6 @@ dependencies = [
     "fastapi==0.92.0",
     "jinja2>=3.1.0",
     "python-pam>=2.0.2",
-    "textual>=0.47.0",
     "rich>=13.0.0",
     "requests>=2.31.0",
     "pyyaml>=6.0",
@@ -46,6 +44,7 @@ dependencies = [
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
+    "httpx>=0.24,<1.0",
     "black>=23.0",
     "mypy>=1.0",
     "ruff>=0.1.0",

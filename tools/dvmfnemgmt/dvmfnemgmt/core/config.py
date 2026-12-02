@@ -163,6 +163,10 @@ class ConsoleConfig(BaseModel):
     tged_path: Optional[Path] = None
     peered_path: Optional[Path] = None
     
+    metrics_db_file: Optional[Path] = Field(
+        default=None, description="Existing system FNE SQLite metrics database; unset disables history"
+    )
+
     # Log Configuration
     log_dir: Path = Field(
         default=Path("/opt/dvm/log/dvm"),
@@ -304,6 +308,7 @@ class ConsoleConfig(BaseModel):
                         'DVM_BIN_PATH': 'dvm_bin_path',
                         'TGED_PATH': 'tged_path',
                         'PEERED_PATH': 'peered_path',
+                        'METRICS_DB_FILE': 'metrics_db_file',
                         'LOG_FILE': 'log_file',
                         'LOG_PREFIX_SYSTEM': 'log_prefix_system'
                     }
@@ -327,6 +332,8 @@ class ConsoleConfig(BaseModel):
                                 config_data[pydantic_key] = True
                             elif normalized in {'0', 'false', 'no', 'off'}:
                                 config_data[pydantic_key] = False
+                        elif pydantic_key == 'metrics_db_file':
+                            config_data[pydantic_key] = Path(value) if value else None
                         elif pydantic_key.endswith('_path') or pydantic_key.endswith('_file') or 'profile' in pydantic_key:
                             config_data[pydantic_key] = Path(value)
                         else:

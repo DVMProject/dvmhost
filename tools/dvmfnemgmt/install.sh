@@ -34,7 +34,7 @@ echo
 cd "$(dirname "$0")"
 
 echo "Installing dependencies for direct execution..."
-pip3 install cmd2==3.1.2 textual pydantic psutil rich PyYAML requests fastapi==0.92.0 uvicorn==0.17.6 uvicorn[standard]==0.17.6 python-multipart python-pam itsdangerous==2.1.2 jinja2 aiofiles==23.1.0 websockets==12.0 --break-system-packages || { 
+pip3 install cmd2==3.1.2 pydantic psutil rich PyYAML requests fastapi==0.92.0 uvicorn==0.17.6 uvicorn[standard]==0.17.6 python-multipart python-pam itsdangerous==2.1.2 jinja2 aiofiles==23.1.0 websockets==12.0 --break-system-packages || {
     echo "Error: Dependency installation failed"; 
     exit 1; 
 }
@@ -65,7 +65,7 @@ else
     echo "═══════════════════════════════════════════════════════════════════════"
     echo
     echo "Common issues:"
-    echo "  - Missing dependencies: pip3 install cmd2 textual pydantic psutil rich PyYAML requests fastapi uvicorn python-multipart python3-pam itsdangerous jinja2 aiofiles"
+    echo "  - Missing dependencies: pip3 install cmd2 pydantic psutil rich PyYAML requests fastapi uvicorn python-multipart python3-pam itsdangerous jinja2 aiofiles"
     echo "  - Wrong Python version: need Python 3.8+"
     echo "  - Missing system tools: tged, etc"
     echo
