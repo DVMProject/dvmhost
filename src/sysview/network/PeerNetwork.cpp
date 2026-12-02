@@ -47,7 +47,8 @@ PeerNetwork::PeerNetwork(const std::string& address, uint16_t port, uint16_t loc
     peerStatusTimers(),
     m_peerReplica(false),
     m_tgidPkt(true, "Peer Replication, TGID List"),
-    m_ridPkt(true, "Peer Replication, RID List")
+    m_ridPkt(true, "Peer Replication, RID List"),
+    m_receivedFrames()
 {
     assert(!address.empty());
     assert(port > 0U);
@@ -55,6 +56,23 @@ PeerNetwork::PeerNetwork(const std::string& address, uint16_t port, uint16_t loc
 
     // ignore the source peer ID for packets destined to SysView
     m_promiscuousPeer = true;
+}
+
+/* Reads a payload and the transport metadata belonging to that payload. */
+
+UInt8Array PeerNetwork::readReceivedFrame(uint8_t subFunction, bool& received, uint32_t& length,
+    uint32_t& streamId, uint32_t& peerId)
+{
+    if (m_status != NET_STAT_RUNNING && m_status != NET_STAT_MST_RUNNING) {
+        m_receivedFrames.clear();
+        received = false;
+        length = 0U;
+        streamId = 0U;
+        peerId = 0U;
+        return nullptr;
+    }
+
+    return m_receivedFrames[subFunction].read(received, length, streamId, peerId);
 }
 
 /* Gets the current DMR stream ID. */
@@ -88,6 +106,17 @@ uint32_t PeerNetwork::getRxP25P2StreamId(uint32_t slotNo) const
 // ---------------------------------------------------------------------------
 //  Protected Class Members
 // ---------------------------------------------------------------------------
+
+/* Consumes accepted protocol frames without separating their origin metadata. */
+
+bool PeerNetwork::queueProtocolFrame(uint8_t subFunction, const uint8_t* data, uint32_t length,
+    uint32_t streamId, uint32_t ssrc)
+{
+    if (!m_receivedFrames[subFunction].enqueue(data, length, streamId, ssrc))
+        LogWarning(LOG_NET, "SysView receive queue rejected frame, protocol = %u, streamId = %u, ssrc = %u, len = %u",
+            subFunction, streamId, ssrc, length);
+    return true;
+}
 
 /* User overrideable handler that allows user code to process network packets not handled by this class. */
 

@@ -28,7 +28,7 @@ This project suite generates a few executables:
 ### Supplementary Support Applications
 
 - `dvmmon` a TUI utility that allows semi-realtime console-based monitoring of `dvmhost` instances (this tool is only available when project wide TUI support is enabled!).
-- `sysview` a TUI utility that allows near-realtime console-based monitoring of a `dvmfne` instance (this tool is only available when project wide TUI support is enabled!).
+- `sysview` a TUI utility that allows near-realtime console-based monitoring of a `dvmfne` instance (this tool is only available when project wide TUI support is enabled!). See [call event origin metadata](docs/SYSVIEW_CALL_EVENTS.md) for its WebSocket call events.
 - `tged` a TUI utility that allows editing of talkgroup rules configuration files (this tool is only available when project wide TUI support is enabled!).
 - `peered` a TUI utility that allows editing of peer list data files (this tool is only available when project wide TUI support is enabled!).
 

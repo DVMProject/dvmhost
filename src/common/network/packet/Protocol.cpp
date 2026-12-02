@@ -122,6 +122,10 @@ bool Network::PacketHandler::protocol(Network* network, uint32_t peerId, uint32_
 
                 if (network->m_packetDump)
                     Utils::dump(1U, "Network::clock(), Network Rx, DMR", buffer, length);
+
+                if (network->queueProtocolFrame(fneHeader.getSubFunction(), buffer, length, streamId, rtpHeader.getSSRC()))
+                    break;
+
                 uint8_t len = length;
                 network->m_rxDMRData.addData(&len, 1U);
                 network->m_rxDMRData.addData(buffer, len);
@@ -209,8 +213,12 @@ bool Network::PacketHandler::protocol(Network* network, uint32_t peerId, uint32_
 
                 if (network->m_packetDump)
                     Utils::dump(1U, "Network::clock(), Network Rx, P25", buffer, length);
+
                 if (length > 512)
                     LogError(LOG_NET, "P25 Stream %u, frame oversized? this shouldn't happen, pktSeq = %u, len = %u", streamId, network->m_pktSeq, length);
+
+                if (network->queueProtocolFrame(fneHeader.getSubFunction(), buffer, length, streamId, rtpHeader.getSSRC()))
+                    break;
 
                 // P25 frames can be up to 512 bytes, but we need to handle the case where the frame is larger than 255 bytes
                 uint8_t len = length;
@@ -407,11 +415,15 @@ bool Network::PacketHandler::protocol(Network* network, uint32_t peerId, uint32_
 
                 if (network->m_packetDump)
                     Utils::dump(1U, "Network::clock(), Network Rx, NXDN", buffer, length);
+
                 if (length > (int)(NXDN_PACKET_LENGTH + PACKET_PAD)) {
                     LogWarning(LOG_NET, "NXDN Stream %u, rejecting oversized frame, pktSeq = %u, len = %u",
                         streamId, network->m_pktSeq, length);
                     break;
                 }
+
+                if (network->queueProtocolFrame(fneHeader.getSubFunction(), buffer, length, streamId, rtpHeader.getSSRC()))
+                    break;
 
                 uint8_t len = length;
                 network->m_rxNXDNData.addData(&len, 1U);
@@ -506,6 +518,9 @@ bool Network::PacketHandler::protocol(Network* network, uint32_t peerId, uint32_
                 else {
                     if (length > 512)
                         LogError(LOG_NET, "Analog Stream %u, frame oversized? this shouldn't happen, pktSeq = %u, len = %u", streamId, network->m_pktSeq, length);
+
+                    if (network->queueProtocolFrame(fneHeader.getSubFunction(), buffer, length, streamId, rtpHeader.getSSRC()))
+                        break;
 
                     // Analog frames are larger then 254 bytes, but we need to handle the case where the frame is larger than 255 bytes
                     uint8_t len = length - 254U;

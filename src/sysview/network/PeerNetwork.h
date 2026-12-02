@@ -23,10 +23,12 @@
 #include "Defines.h"
 #include "common/network/Network.h"
 #include "common/network/PacketBuffer.h"
+#include "sysview/network/ReceivedFrameQueue.h"
 
 #include <string>
 #include <cstdint>
 #include <mutex>
+#include <unordered_map>
 
 namespace network
 {
@@ -99,6 +101,18 @@ namespace network
         uint32_t getRxAnalogStreamId() const { return m_rxAnalogStreamId; }
 
         /**
+         * @brief Reads a frame with the origin and stream ID captured at reception.
+         * @param subFunction DMR, P25, NXDN, or analog protocol subfunction.
+         * @param[out] received True if a frame was dequeued.
+         * @param[out] length Payload length in bytes; zero if empty.
+         * @param[out] streamId Dequeued stream ID; zero if empty.
+         * @param[out] peerId Forwarded RTP SSRC; zero if empty or unknown.
+         * @returns UInt8Array Owned payload, or nullptr if empty.
+         */
+        UInt8Array readReceivedFrame(uint8_t subFunction, bool& received, uint32_t& length,
+            uint32_t& streamId, uint32_t& peerId);
+
+        /**
          * @brief Map of peer status.
          */
         std::unordered_map<uint32_t, json::object> peerStatus;
@@ -109,6 +123,18 @@ namespace network
         std::unordered_map<uint32_t, Timer> peerStatusTimers;
 
     protected:
+        /**
+         * @brief Queues an accepted frame and its transport metadata for SysView.
+         * @param subFunction Protocol subfunction.
+         * @param[in] data Payload valid only for this call.
+         * @param length Payload length in bytes.
+         * @param streamId Frame stream ID.
+         * @param ssrc Forwarded RTP source; zero means unknown.
+         * @returns bool True if handled, including a drop when the queue is full.
+         */
+        bool queueProtocolFrame(uint8_t subFunction, const uint8_t* data, uint32_t length,
+            uint32_t streamId, uint32_t ssrc) override;
+
         /**
          * @brief User overrideable handler that allows user code to process network packets not handled by this class.
          * @param peerId Peer ID.
@@ -134,6 +160,8 @@ namespace network
 
         PacketBuffer m_tgidPkt;
         PacketBuffer m_ridPkt;
+
+        std::unordered_map<uint8_t, ReceivedFrameQueue> m_receivedFrames; //!< Per-protocol, single-thread frame queues.
     };
 } // namespace network
 

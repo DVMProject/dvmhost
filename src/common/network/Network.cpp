@@ -586,6 +586,14 @@ MULTIPLEX_RET_CODE Network::verifyStream(uint16_t* lastRxSeq)
     return ret;
 }
 
+/* Leaves accepted protocol frames in the default receive queues. */
+
+bool Network::queueProtocolFrame(uint8_t subFunction, const uint8_t* data, uint32_t length,
+    uint32_t streamId, uint32_t ssrc)
+{
+    return false;
+}
+
 /* User overrideable handler that allows user code to process network packets not handled by this class. */
 
 void Network::userPacketHandler(uint32_t peerId, FrameQueue::OpcodePair opcode, const uint8_t* data, uint32_t length, uint32_t streamId,

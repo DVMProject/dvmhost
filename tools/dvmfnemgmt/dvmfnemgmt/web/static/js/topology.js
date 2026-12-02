@@ -93,6 +93,7 @@
         orbits: [],
         byId: new Map(),
         calls: new Map(),
+        routingGrants: null,
         affiliations: new Map(),
         sourcePeers: new Map(),
         talkgroupRules: new Map(),
@@ -1230,6 +1231,51 @@
         return sourcePath.slice(0, joinIndex + 1).concat(destinationPath.slice(0, destinationJoin).reverse());
     }
 
+    /** Route active streams only for granted calls, retaining separate protocol legs. */
+    function routingCalls() {
+        if (state.routingGrants === null || state.routingGrants === undefined)
+            return Array.from(state.calls.values());
+
+        const streamsByAddress = new Map();
+        for (const call of state.calls.values()) {
+            if (call.source === "rest" || !(Number(call.peerId) > 0))
+                continue;
+            const address = `${Number(call.peerId)}:${Number(call.dstId ?? call.tgid)}`;
+            if (!streamsByAddress.has(address))
+                streamsByAddress.set(address, []);
+            streamsByAddress.get(address).push(call);
+        }
+
+        const calls = [];
+        for (const grant of state.routingGrants) {
+            const address = `${Number(grant.peerId)}:${Number(grant.dstId ?? grant.tgid)}`;
+            const streams = (streamsByAddress.get(address) || []).filter((call) =>
+                callMatchesGrant(call, grant) &&
+                (grant.srcId === undefined || Number(grant.srcId) === Number(call.srcId)) &&
+                (grant.slot === undefined || Number(grant.slot) === Number(call.slot)) &&
+                (!grant.mode || grant.mode === call.mode));
+            if (streams.length)
+                calls.push(...streams);
+            else if (!state.recentCallEnds.has(address))
+                calls.push(grant);
+        }
+        return calls;
+    }
+
+    /** Replace routing grants only when a snapshot contains a successful grant list. */
+    function updateRoutingGrants(snapshot) {
+        if (!Object.hasOwn(snapshot, "grants"))
+            return;
+        const section = snapshot.grants;
+        const grants = Array.isArray(section) ? section : section?.grants;
+        if (section?.available === false || !Array.isArray(grants))
+            return;
+
+        state.routingGrants = grants.filter((grant) => grant && typeof grant === "object")
+            .map((grant) => ({...grant, source: "rest", group: true}));
+        invalidateTrafficFlows();
+    }
+
     /**
      * Build active-call routes from their source through the root to permitted
      * FNEs, affiliated peers, consoles, and active SysView voice channels.
@@ -1239,7 +1285,7 @@
      */
     function callRoutes() {
         const routes = [];
-        for (const call of state.calls.values()) {
+        for (const call of routingCalls()) {
             if (!callMatchesGrant(call, state.selectedGrant))
                 continue;
 
@@ -1361,7 +1407,7 @@
 
         // merge identical directed segments and tones across routes, collecting their calls and talkgroups
         for (const route of routes) {
-            const identity = callKey(route.call);
+            const identity = `${callKey(route.call)}:${Number(route.call.slot ?? 0)}`;
             const rootIndex = route.nodes.findIndex((node) => node.kind === "core");
 
             // find the core boundary to distinguish originating TX from receiving RX
@@ -1390,10 +1436,10 @@
                 }
                 edge.calls.set(identity, route.call);
 
-                const tgid = route.call.dstId ?? route.call.tgid;
+                const tgid = Number(route.call.dstId ?? route.call.tgid);
 
-                // track destination talkgroups for this consolidated edge
-                if (tgid !== undefined && tgid !== null)
+                // track unique numeric destination talkgroups on this edge
+                if (Number.isFinite(tgid) && tgid > 0)
                     edge.tgids.add(tgid);
             }
         }
@@ -1905,7 +1951,7 @@
     function activeCallIndexes(flows = []) {
         const peers = new Set();
         const destinations = new Set();
-        for (const call of state.calls.values()) {
+        for (const call of routingCalls()) {
             const peerId = Number(call.peerId);
             const destination = Number(call.dstId ?? call.tgid);
             if (Number.isFinite(peerId) && peerId > 0)
@@ -1946,7 +1992,7 @@
         // Virtual VCs share a controlling peer, so require real channel IDs
         // before associating one with the originating call. Zero/empty status
         // values represent an idle VC and must retain its normal green color.
-        const virtualOrigin = node.raw?.virtualChannel && routePeerId > 0 && sourceId > 0 && destination > 0 && Array.from(state.calls.values()).some((call) => Number(call.peerId) === routePeerId && Number(call.dstId ?? call.tgid) === destination && Number(call.srcId) === sourceId);
+        const virtualOrigin = node.raw?.virtualChannel && routePeerId > 0 && sourceId > 0 && destination > 0 && routingCalls().some((call) => Number(call.peerId) === routePeerId && Number(call.dstId ?? call.tgid) === destination && Number(call.srcId) === sourceId);
         if (virtualOrigin)
             return "origin";
 
@@ -2966,7 +3012,7 @@
             if (call.source !== "rest" || live.has(key))
                 continue;
 
-            const routes = callRoutes().filter((route) => callKey(route.call) === callKey(call));
+            const routes = callRoutes().filter((route) => callMatchesGrant(route.call, call));
             state.calls.delete(key);
 
             runEffects("callEnd", call, routes);
@@ -2992,7 +3038,7 @@
 
     /** Return the SysView fields that can alter traffic routing or direction. */
     function channelTrafficSignature() {
-        const activeDestinations = new Set(Array.from(state.calls.values()).map((call) => Number(call.dstId ?? call.tgid)).filter((destination) => destination > 0));
+        const activeDestinations = new Set(routingCalls().map((call) => Number(call.dstId ?? call.tgid)).filter((destination) => destination > 0));
         return Array.from(state.channelTiles.values()).map((tile) => {
             const payload = tile.payload || {};
             const destination = Number(payload.lastDstId);
@@ -3132,6 +3178,7 @@
             ...incomingSnapshot
         };
         state.snapshot = snapshot;
+        updateRoutingGrants(incomingSnapshot);
 
         const routingChanged = firstSnapshot || ["affiliations", "sourcePeers", "talkgroups"]
             .some((section) => Object.hasOwn(incomingSnapshot, section));
@@ -3512,7 +3559,7 @@
                 runEffects("callStart", liveCall);
             } else {
                 const endedCall = state.calls.get(key) || {...call, peerId: sourcePeer, source: "sysview"};
-                const routes = callRoutes().filter((route) => callKey(route.call) === callKey(endedCall));
+                const routes = callRoutes().filter((route) => callMatchesGrant(route.call, endedCall));
                 state.calls.delete(key);
 
                 if (sourcePeer > 0) {

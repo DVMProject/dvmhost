@@ -231,7 +231,12 @@ def _public_topology_snapshot(snapshot: dict) -> dict:
             },
         },
         "spanningTree": {"masterTree": [_tree_node(node) for node in tree if isinstance(node, dict)]},
-        "grants": {"grants": grants},
+        "grants": {
+            "grants": grants,
+            "available": isinstance(snapshot.get("grants"), dict)
+            and isinstance(snapshot["grants"].get("grants"), list)
+            and snapshot["grants"].get("success", True) is not False,
+        },
         "talkgroups": talkgroups,
         "affiliations": {"affiliations": affiliations},
         "sourcePeers": [

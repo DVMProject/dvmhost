@@ -786,6 +786,18 @@ namespace network
         MULTIPLEX_RET_CODE verifyStream(uint16_t* lastRxSeq);
 
         /**
+         * @brief Optionally consumes an accepted protocol frame with its transport metadata.
+         * @param subFunction Protocol subfunction.
+         * @param[in] data Frame payload, valid only during this call.
+         * @param length Payload length in bytes.
+         * @param streamId Stream ID carried by this frame.
+         * @param ssrc Forwarded RTP source; may identify a masking FNE instead of the original peer.
+         * @returns bool True if consumed, false to use the existing receive ring buffer.
+         */
+        virtual bool queueProtocolFrame(uint8_t subFunction, const uint8_t* data, uint32_t length,
+            uint32_t streamId, uint32_t ssrc);
+
+        /**
          * @brief User overrideable handler that allows user code to process network packets not handled by this class.
          * @param peerId Peer ID.
          * @param opcode FNE network opcode pair.

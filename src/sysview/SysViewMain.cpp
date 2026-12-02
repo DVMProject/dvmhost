@@ -87,12 +87,13 @@ network::PeerNetwork* g_network = nullptr;
  */
 class RxStatus {
 public:
-    ::system_clock::hrc::hrc_t callStartTime;
-    ::system_clock::hrc::hrc_t lastPacket;
-    uint32_t srcId = 0U;
-    uint32_t dstId = 0U;
-    uint8_t slotNo = 0U;
-    uint32_t streamId = 0U;
+    ::system_clock::hrc::hrc_t callStartTime;   //!< Timestamp when the call started.
+    ::system_clock::hrc::hrc_t lastPacket;      //!< Timestamp of the last packet received for the call.
+    uint32_t srcId = 0U;                        //!< Source ID retained for the entire call.
+    uint32_t dstId = 0U;                        //!< Destination ID retained for the entire call.
+    uint8_t slotNo = 0U;                        //!< Slot number retained for the entire call.
+    uint32_t streamId = 0U;                     //!< Stream ID retained for the entire call.
+    uint32_t peerId = 0U;                       //!< Forwarded SSRC retained for the entire call.
 };
 typedef std::pair<const uint32_t, RxStatus> StatusMapPair;
 std::unordered_map<uint32_t, RxStatus> g_dmrStatus;
@@ -186,7 +187,7 @@ std::string resolveTGID(uint32_t id)
 
 /* Helper to emit a call start or end event. */
 
-void emitCallStartEndEvent(uint32_t srcId, uint32_t dstId, uint8_t slotNo, uint32_t streamId, const std::string& mode,
+void emitCallStartEndEvent(uint32_t srcId, uint32_t dstId, uint8_t slotNo, uint32_t streamId, uint32_t peerId, const std::string& mode,
     bool callEnd = false, uint64_t duration = 0U)
 {
     if (g_netDataEvent == nullptr)
@@ -211,6 +212,7 @@ void emitCallStartEndEvent(uint32_t srcId, uint32_t dstId, uint8_t slotNo, uint3
     event["dstStr"].set<std::string>(resolvedDst);
 
     event["streamId"].set<uint32_t>(streamId);
+    event["peerId"].set<uint32_t>(peerId);
 
     if (callEnd) {
         event["duration"].set<uint64_t>(duration);
@@ -375,7 +377,9 @@ void* threadNetworkPump(void* arg)
 
                 uint32_t length = 0U;
                 bool netReadRet = false;
-                UInt8Array dmrBuffer = g_network->readDMR(netReadRet, length);
+                uint32_t streamId = 0U;
+                uint32_t originPeerId = 0U;
+                UInt8Array dmrBuffer = g_network->readReceivedFrame(NET_SUBFUNC::PROTOCOL_SUBFUNC_DMR, netReadRet, length, streamId, originPeerId);
                 if (netReadRet) {
                     using namespace dmr;
 
@@ -388,7 +392,6 @@ void* threadNetworkPump(void* arg)
 
                     uint32_t slotNo = (dmrBuffer[15U] & 0x80U) == 0x80U ? 2U : 1U;
 
-                    uint32_t streamId = g_network->getRxDMRStreamId(slotNo);
 
                     DMRDEF::DataType::E dataType = (DMRDEF::DataType::E)(dmrBuffer[15U] & 0x0FU);
 
@@ -445,7 +448,7 @@ void* threadNetworkPump(void* arg)
 
                             LogInfoEx(LOG_NET, "DMR, Call End, srcId = %u (%s), dstId = %u (%s), duration = %u",
                                         srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str(), duration / 1000);
-                            emitCallStartEndEvent(srcId, dstId, slotNo, status.streamId, "dmr", true, duration / 1000);
+                            emitCallStartEndEvent(srcId, dstId, slotNo, status.streamId, status.peerId, "dmr", true, duration / 1000);
                         }
                     }
 
@@ -465,11 +468,12 @@ void* threadNetworkPump(void* arg)
                             status.dstId = dstId;
                             status.slotNo = slotNo;
                             status.streamId = streamId;
+                            status.peerId = originPeerId;
                             g_dmrStatus[dstId] = status; // this *could* be an issue if a dstId appears on both slots somehow...
 
                             LogInfoEx(LOG_NET, "DMR, Call Start, srcId = %u (%s), dstId = %u (%s)", 
                                 srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str());
-                            emitCallStartEndEvent(srcId, dstId, slotNo, status.streamId, "dmr");
+                            emitCallStartEndEvent(srcId, dstId, slotNo, status.streamId, status.peerId, "dmr");
                         }
                     }
 
@@ -546,11 +550,12 @@ void* threadNetworkPump(void* arg)
                         LogInfoEx(LOG_NET, "DMR, slotNo = %u, seqNo = %u, flco = $%02X, srcId = %u, dstId = %u, len = %u", slotNo, seqNo, flco, srcId, dstId, length);
                 }
 
-                UInt8Array p25Buffer = g_network->readP25(netReadRet, length);
+                streamId = 0U;
+                originPeerId = 0U;
+                UInt8Array p25Buffer = g_network->readReceivedFrame(NET_SUBFUNC::PROTOCOL_SUBFUNC_P25,
+                    netReadRet, length, streamId, originPeerId);
                 if (netReadRet) {
                     using namespace p25;
-
-                    uint32_t streamId = g_network->getRxP25StreamId();
 
                     uint8_t duid = p25Buffer[22U];
                     uint8_t MFId = p25Buffer[15U];
@@ -603,7 +608,7 @@ void* threadNetworkPump(void* arg)
 
                                 LogInfoEx(LOG_NET, "P25, Call End, srcId = %u (%s), dstId = %u (%s), sysId = $%03X, netId = $%05X, duration = %u",
                                     srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str(), sysId, netId, duration / 1000);
-                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, "p25", true, duration / 1000);
+                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, status.peerId, "p25", true, duration / 1000);
                             }
                         }
 
@@ -622,11 +627,12 @@ void* threadNetworkPump(void* arg)
                                 status.srcId = srcId;
                                 status.dstId = dstId;
                                 status.streamId = streamId;
+                                status.peerId = originPeerId;
                                 g_p25Status[dstId] = status;
 
                                 LogInfoEx(LOG_NET, "P25, Call Start, srcId = %u (%s), dstId = %u (%s), sysId = $%03X, netId = $%05X", 
                                     srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str(), sysId, netId);
-                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, "p25");
+                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, status.peerId, "p25");
                             }
                         }
                     }
@@ -1116,11 +1122,12 @@ void* threadNetworkPump(void* arg)
                         LogInfoEx(LOG_NET, "P25, duid = $%02X, lco = $%02X, MFId = $%02X, srcId = %u, dstId = %u, len = %u", duid, lco, MFId, srcId, dstId, length);
                 }
 
-                UInt8Array nxdnBuffer = g_network->readNXDN(netReadRet, length);
+                streamId = 0U;
+                originPeerId = 0U;
+                UInt8Array nxdnBuffer = g_network->readReceivedFrame(NET_SUBFUNC::PROTOCOL_SUBFUNC_NXDN,
+                    netReadRet, length, streamId, originPeerId);
                 if (netReadRet) {
                     using namespace nxdn;
-
-                    uint32_t streamId = g_network->getRxNXDNStreamId();
 
                     uint8_t messageType = nxdnBuffer[4U];
 
@@ -1173,7 +1180,7 @@ void* threadNetworkPump(void* arg)
 
                                 LogInfoEx(LOG_NET, "NXDN, Call End, srcId = %u (%s), dstId = %u (%s), duration = %u",
                                     srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str(), duration / 1000);
-                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, "nxdn", true, duration / 1000);
+                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, status.peerId, "nxdn", true, duration / 1000);
                             }
                         }
 
@@ -1192,11 +1199,12 @@ void* threadNetworkPump(void* arg)
                                 status.srcId = srcId;
                                 status.dstId = dstId;
                                 status.streamId = streamId;
+                                status.peerId = originPeerId;
                                 g_nxdnStatus[dstId] = status;
 
                                 LogInfoEx(LOG_NET, "NXDN, Call Start, srcId = %u (%s), dstId = %u (%s)", 
                                     srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str());
-                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, "nxdn");
+                                emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, status.peerId, "nxdn");
                             }
                         }
                     }
@@ -1250,11 +1258,12 @@ void* threadNetworkPump(void* arg)
                         LogInfoEx(LOG_NET, "NXDN, messageType = $%02X, srcId = %u, dstId = %u, len = %u", messageType, srcId, dstId, length);
                 }
 
-                UInt8Array analogBuffer = g_network->readAnalog(netReadRet, length);
+                streamId = 0U;
+                originPeerId = 0U;
+                UInt8Array analogBuffer = g_network->readReceivedFrame(NET_SUBFUNC::PROTOCOL_SUBFUNC_ANALOG,
+                    netReadRet, length, streamId, originPeerId);
                 if (netReadRet) {
                     using namespace analog;
-
-                    uint32_t streamId = g_network->getRxAnalogStreamId();
 
                     uint32_t srcId = GET_UINT24(analogBuffer, 5U);
                     uint32_t dstId = GET_UINT24(analogBuffer, 8U);
@@ -1276,7 +1285,7 @@ void* threadNetworkPump(void* arg)
 
                             LogInfoEx(LOG_NET, "Analog, Call End, srcId = %u (%s), dstId = %u (%s), duration = %u",
                                 srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str(), duration / 1000);
-                            emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, "analog", true, duration / 1000);
+                            emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, status.peerId, "analog", true, duration / 1000);
                         }
                     }
 
@@ -1295,11 +1304,12 @@ void* threadNetworkPump(void* arg)
                             status.srcId = srcId;
                             status.dstId = dstId;
                             status.streamId = streamId;
+                            status.peerId = originPeerId;
                             g_analogStatus[dstId] = status;
 
                             LogInfoEx(LOG_NET, "Analog, Call Start, srcId = %u (%s), dstId = %u (%s)", 
                                 srcId, resolveRID(srcId).c_str(), dstId, resolveTGID(dstId).c_str());
-                            emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, "analog");
+                            emitCallStartEndEvent(srcId, dstId, 0U, status.streamId, status.peerId, "analog");
                         }
                     }
 

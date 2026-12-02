@@ -190,6 +190,13 @@ the inferred distribution path rather than confirmed reception at each peer.
 Fallback requires a positive originating peer ID, normally supplied by a REST
 grant. Peerless SysView events do not independently generate fallback tracks or
 contribute to link call counts, even between grant snapshots.
+Once a successful REST grant snapshot is available, link routes are restricted
+to its granted origins, sources, and talkgroups. CALLS counts distinct matching
+active SysView streams, including separate P25 and analog legs; TGS counts unique
+granted talkgroups on each link. A grant without matching stream data supplies
+one call as a fallback. Failed grant queries retain the last successful list;
+a successful empty list clears it. SysView still supplies channel state and
+stream start/end events.
 
 Set `METRICS_DB_FILE="/opt/dvm/metrics.db"` in `console.conf` to an existing FNE
 SQLite metrics database, and enable SQLite metrics recording in the FNE itself.
