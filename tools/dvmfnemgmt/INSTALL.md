@@ -54,7 +54,7 @@ A full example configuration is provided in [console.example.conf](console.examp
 Example `/opt/console.conf`:
 ```bash
 # API Configuration
-SYSTEM_PORT=9290
+SYSTEM_PORT=9990
 SYSTEM_ACL="RPT1234"
 
 # File Paths

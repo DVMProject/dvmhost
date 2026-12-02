@@ -250,29 +250,67 @@ for step 4 to observe frequency error.)
 
 ## dvmfne Configuration
 
-This source repository contains configuration example files within the configs folder, please review `fne-config.example.yml` for the `dvmfne` for details on various configurable options. When first setting up a FNE instance, it is important to properly configure a `talkgroup_rules.example.yml` file, this file defines all the various rules for valid talkgroups and other settings.
+For a step-by-step installation, follow the [FNE Quickstart](docs/FNE_QUICKSTART.md).
+It covers cloning and compiling with `RelWithDebInfo`, installing DVM into
+`/opt/dvm`, installing `dvmfnemgmt` into `/opt/dvmfnemgmt`, configuring SysView's
+WebSocket service, and running the services with systemd.
 
-The other configurables on a `dvmfne` instance are within the `fne-config.example.yml`. Some of these are Radio ID (RID) access control listings, Peer ID (PID) access control listings, adjacent site maps for systems with trunked `dvmhost` instances connected, annd many other parameters.
+Start with the annotated [FNE configuration example](configs/fne-config.example.yml)
+and create a separate live configuration file. Preserve the examples as reference
+material. The FNE connects peers and routes traffic; a connected peer alone does
+not establish that radio IDs, talkgroups, or receiving peers are authorized for a
+call.
 
-Here is a listing of files in the configs folder in this repo that pertain to FNE configuration:
-- `adj_site_map.example.yml` - This is an example configuration file configuring adjacent site mappings for trunked `dvmhost` instances.
-- `fne-config.example.yml` - This is the main/primary example configuration file for an FNE instance.
-- `peer_list.example.dat` - This is a simple CSV-style file containing access control permissions for peers allowed to connect to the FNE (this includes both downstream peers (like `dvmhost` or `dvmbridge`) and other `dvmfne` instances connecting *to* the FNE instance).
-- `rid_acl.example.dat` - This is a simple CSV-style file containing the access control permissions for radio ID (RID)s allowed to use a configured system/network. It also carries per-RID key policy for whether a RID can request keys, whether it can be OTAR rekeyed, and an optional allowed key ID list.
-- `talkgroup_rules.example.yml` - This is the second most important configuration file for an FNE, this file describes all the talkgroups and their related access control and configuration parameters.
+The following files provide the configuration and lookup data:
 
-There is another file that is attributed to the FNE that an example is not provided for and that is the `key-container.ekc` file. This file provides cryptographic material needed for providing keyloading functionality across a configured system/network.
+| Example | Purpose |
+| --- | --- |
+| [fne-config.example.yml](configs/fne-config.example.yml) | Main FNE settings, listener, upstream peers, REST API, logging, metrics, and lookup file paths. |
+| [talkgroup_rules.example.yml](configs/talkgroup_rules.example.yml) | Talkgroup activation, affiliation requirements, peer routing, rewrites, and access policy. |
+| [peer_list.example.dat](configs/peer_list.example.dat) | Peer IDs, authentication passwords, and permissions for downstream hosts, bridges, and connecting FNEs when peer ACLs are enabled. |
+| [rid_acl.example.dat](configs/rid_acl.example.dat) | Radio ID access permissions and per-RID key policy, including key requests, OTAR eligibility, and optional allowed key IDs. |
+| [rid_alias.example.dat](configs/rid_alias.example.dat) | Radio ID display aliases. |
+| [adj_site_map.example.yml](configs/adj_site_map.example.yml) | Adjacent site mappings for connected trunked hosts. |
+| [fne-sysview.example.yml](configs/fne-sysview.example.yml) | SysView peer connection, REST access, lookup files, and WebSocket listener. |
+| [iden_table.example.dat](configs/iden_table.example.dat) | Channel identity table used by SysView and other DVM applications. |
 
-Most parameters within the `fne-config.example.yml` should be set to reasonable defaults for simply just starting up a FNE, the only parameters in the configuration that *must* be reviewed before starting up an instance are proper file paths for the ACL and other files used by the FNE.
+Before starting an FNE, review these settings rather than relying on the example
+values:
 
-When configuring networking for dvmfne it is important to understand the dvmfne utilizes 2 primary ports even though the configuration specifies one, the configuration specified port is the traffic/base port, however
-there is a second port that is calculated from the traffic/base port and that is the metadata port. Both ports are required for proper operation of dvmfne. The metadata port is always the traffic/base port number plus 1.
+1. Read the usage restrictions and acknowledgment in the configuration. Assign
+   unique peer IDs and a meaningful system identity.
+2. Set the listener address, traffic port, peer authentication credentials, and
+   any network encryption settings. Configure matching credentials and encryption
+   on the connecting peers.
+3. Disable the example upstream peer entries for a standalone FNE, or replace
+   them with the intended upstream connections.
+4. Set valid lookup file paths and configure the required radio IDs, peer ACL
+   entries, and active talkgroups. Review affiliation and inclusion/exclusion
+   rules for the intended recipients.
+5. Configure log paths and foreground/daemon behavior for your process supervisor.
+   Enable SQLite metrics recording if completed-call history is required.
 
-Example Ports:
-- 62031 - Traffic/Base Port
-- 62032 - Metadata Port
+The FNE uses **two UDP ports** for peer networking: `master.port` is the traffic
+port and the metadata port is always `master.port + 1`. For the example traffic
+port 62031, permit UDP 62031 and 62032 between the FNE and its intended peers.
+Both ports are required for proper operation.
 
-There is no other real configuration for a `dvmfne` instance other then setting the appropriate parameters within the configuration files.
+REST management is separate from peer networking. Enable `system.restEnable`
+when using SysView's REST queries or `dvmfnemgmt`, and match the address, port
+(default 9990), and REST password in each client. The REST password is separate
+from peer authentication. See the [FNE REST API documentation](docs/TN.1100%20-%20FNE%20REST%20API%20Documentation.md).
+
+SysView connects as a peer with its own unique ID. In WebSocket mode (`-ws`), it
+also provides the live feed used by the management application's System Watch
+and topology views. Its native WebSocket listener (default TCP 8443) provides
+neither TLS nor application authentication; restrict access to it. See the
+[SysView WebSocket documentation](docs/TN.1102%20-%20SysView%20WebSocket%20Output.md)
+and the [management application README](tools/dvmfnemgmt/README.md).
+
+An optional crypto container supplies key material for configured cryptographic
+services. It is not required for a basic FNE deployment, and no example container
+with usable key material is supplied. Review `master.crypto_container` and the
+relevant key-management settings before enabling these services.
 
 ## dvmbridge Configuration
 

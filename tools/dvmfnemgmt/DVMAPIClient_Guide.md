@@ -17,7 +17,7 @@ The `DVMAPIClient` is a Python HTTP REST client library that replaces the extern
 
 ### dvmcmd (Legacy)
 ```bash
-/opt/dvm/bin/dvmcmd -a 127.0.0.1 -p 9290 -P PASSWORD fne-peercount
+/opt/dvm/bin/dvmcmd -a 127.0.0.1 -p 9990 -P PASSWORD fne-peercount
 # Output: {"status": 0, "peerCount": 42}
 ```
 
@@ -32,7 +32,7 @@ The `DVMAPIClient` is a Python HTTP REST client library that replaces the extern
 ```python
 from dvmfnemgmt.core.api_client import DVMAPIClient
 
-client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
 result = client.call("fne-peercount")
 # Returns: {"success": True, "peerCount": 42}
 ```
@@ -57,7 +57,7 @@ from dvmfnemgmt.core.api_client import DVMAPIClient
 # Basic initialization (uses config defaults)
 client = DVMAPIClient(
     host="127.0.0.1",        # FNE service host
-    port=9290,               # FNE service port
+    port=9990,               # FNE service port
     password="PASSWORD",     # Authentication password
     timeout=10.0,            # Request timeout in seconds
     verify_ssl=True          # Verify SSL certificates
@@ -232,7 +232,7 @@ Authentication is automatic and handled transparently:
 
 ```python
 # Client authenticates on first API call
-client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
 result = client.call("version")  # Authenticates, then executes command
 ```
 
@@ -281,7 +281,7 @@ except Exception as e:
 ### 1. System Monitoring
 ```python
 def monitor_system():
-    client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+    client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
     
     # Get system version
     version = client.call("version")
@@ -299,7 +299,7 @@ def monitor_system():
 ### 2. Batch Radio ID Inhibition
 ```python
 def inhibit_radio_ids(rid_list, peer_id):
-    client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+    client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
     
     for rid in rid_list:
         result = client.call("fne-p25-rid-inhibit", rid, peer_id)
@@ -312,7 +312,7 @@ def inhibit_radio_ids(rid_list, peer_id):
 ### 3. Configuration Reload
 ```python
 def reload_all_configs():
-    client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+    client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
     
     client.call("fne-reload-tgs")
     client.call("fne-reload-rids")
@@ -323,7 +323,7 @@ def reload_all_configs():
 ### 4. Peer Management
 ```python
 def manage_peer(peer_id, action):
-    client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+    client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
     
     if action == "reset":
         client.peer_reset_conn(peer_id)
@@ -372,7 +372,7 @@ import subprocess
 
 def get_peer_count():
     result = subprocess.run(
-        ["/opt/dvm/bin/dvmcmd", "-a", "127.0.0.1", "-p", "9290", 
+        ["/opt/dvm/bin/dvmcmd", "-a", "127.0.0.1", "-p", "9990",
          "-P", "PASSWORD", "fne-peercount"],
         capture_output=True,
         text=True
@@ -390,7 +390,7 @@ def get_peer_count():
 from dvmfnemgmt.core.api_client import DVMAPIClient
 
 def get_peer_count():
-    client = DVMAPIClient(host="127.0.0.1", port=9290, password="PASSWORD")
+    client = DVMAPIClient(host="127.0.0.1", port=9990, password="PASSWORD")
     result = client.call("fne-peercount")
     if result.get("success"):
         return result.get("peerCount")
@@ -476,7 +476,7 @@ DVMAPIClient reads from dvmfnemgmt config:
 ```yaml
 # config.yml
 fne_host: 127.0.0.1
-fne_port: 9290
+fne_port: 9990
 fne_password: PASSWORD
 fne_timeout: 10.0
 fne_verify_ssl: true
@@ -509,7 +509,7 @@ client = DVMAPIClient(
 **Solution:**
 - Verify FNE service is running: `systemctl status dvmfne`
 - Check host/port configuration
-- Verify firewall allows access to port 9290
+- Verify firewall allows access to port 9990
 
 ### Authentication Failed
 **Symptom:** `{"success": False, "error": "Invalid token"}`

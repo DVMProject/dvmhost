@@ -37,7 +37,7 @@ class FNEHealthTargetConfig(BaseModel):
     id: str = Field(..., description="Unique health target identifier")
     name: str = Field(..., description="Display name for the FNE")
     host: str = Field(default="127.0.0.1", description="FNE REST API host")
-    port: int = Field(default=9290, description="FNE REST API port")
+    port: int = Field(default=9990, description="FNE REST API port")
     password: str = Field(default="RPT1234", description="FNE REST API password")
     use_ssl: bool = Field(default=False, description="Use HTTPS for this target")
     verify_ssl: bool = Field(default=False, description="Verify the target TLS certificate")
@@ -83,7 +83,7 @@ class ConsoleConfig(BaseModel):
     """Console configuration model."""
     
     # API Configuration
-    system_port: int = Field(default=9290, description="System REST API port")
+    system_port: int = Field(default=9990, description="System REST API port")
     system_acl: str = Field(default="RPT1234", description="System REST API password")
     api_host: str = Field(default="127.0.0.1", description="API host address")
     sysview_websocket_url: str = Field(
@@ -367,7 +367,7 @@ class ConsoleConfig(BaseModel):
                     'id': target_id,
                     'name': str(target.get('name') or target_id).strip(),
                     'host': host,
-                    'port': int(target.get('port', config_data.get('system_port', 9290))),
+                    'port': int(target.get('port', config_data.get('system_port', 9990))),
                     'password': str(target.get('password', config_data.get('system_acl', 'RPT1234'))),
                     'use_ssl': bool(target.get('use_ssl', False)),
                     'verify_ssl': bool(target.get('verify_ssl', False)),

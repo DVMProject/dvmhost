@@ -114,7 +114,7 @@ class DVMAPIClient:
     def __init__(
         self,
         host: str = "127.0.0.1",
-        port: int = 9290,
+        port: int = 9990,
         password: str = "RPT1234",
         debug: bool = False,
         use_ssl: bool = False,
