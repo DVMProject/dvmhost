@@ -55,7 +55,13 @@
                     {% if entry.strapping == 0 or entry.strapping == 2 %}
                         <span class="text-green-400">Select / Clear</span>
                     {% elif entry.strapping == 1 %}
-                        <span class="text-red-400">Secure</span>
+                        <span class="text-red-400">
+                            <svg width="1em" height="1em" style="display: inline-block; vertical-align: -0.125em;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9"></circle>
+                                <line x1="5.6" y1="5.6" x2="18.4" y2="18.4"></line>
+                            </svg>
+                            Secure
+                        </span>
                     {% else %}
                         <span class="text-muted-foreground">—</span>
                     {% endif %}
