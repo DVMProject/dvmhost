@@ -42,6 +42,14 @@ This project suite generates a few executables:
 
 - `dvmv1` ([dvmv1](https://github.com/DVMProject/dvmv1)) provides the hardware implementation of a DVM modem.
 
+## Optional Additional Tools
+
+- `dvmcfggen` provided in tools/dvmcfggen folder of this respository, provides a complete Python-based tool to generate `dvmhost` configuratons via a scriptable CLI interface or a interactive wizard.
+- `dvmfnemgmt` provides in tools/dvmfnemgmt folder of this repository, provides a complete Python-based CLI and web UI management platform to manage and get insights into a single or multiple FNE system.
+
+- `callsim` provided in the tools/callsim folder of this repository, provides a quick and dirty call simulator to test call flows through a DVM FNE network.
+- `tsbkdecode` provided in tools/tsbkdecode folder of this repository, provides a quick tool to decode CSBK/TSBK data on the CLI.
+
 ## Generalized Network Topography
 
 ![Interconnectivity Possible with DVM](./repo/Basic_P25_Network_Diagram.png)
