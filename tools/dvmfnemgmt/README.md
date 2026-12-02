@@ -201,7 +201,7 @@ a bounded query deadline. Without an available database, topology remains live
 and starts with an empty call history.
 
 Federation remains specific to this public edition's `x-dvmmgmt-fed-*` signed
-headers; SKYNET federation headers are not accepted interchangeably.
+headers.
 
 ## Verification
 
