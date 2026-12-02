@@ -1244,6 +1244,12 @@
                 continue;
 
             const knownSource = state.byId.get(Number(call.peerId));
+            // A peerless SysView stream is not an independently routable
+            // call. REST grants supply the authoritative origin, including
+            // remote peers missing from this topology. Do not fan out a second
+            // inferred copy while a grant is absent or between snapshots.
+            if (!knownSource && !(Number(call.peerId) > 0))
+                continue;
             // Calls received from outside the visible topology still traverse
             // the local FNE. Keep the real origin on the call for reconciliation.
             const source = knownSource || state.nodes.find((node) => node.kind === "core");
