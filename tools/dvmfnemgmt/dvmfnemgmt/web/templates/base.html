@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-2.0-only
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{% block title %}DVM{% endblock %} — DVM Management Console</title>
+    <title>{% block title %}DVM{% endblock %} — Digital Voice Modem - FNE Management Console</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <style type="text/tailwindcss">
         @custom-variant dark (&:is(.dark *));
@@ -634,7 +634,6 @@ SPDX-License-Identifier: GPL-2.0-only
                 {% set nav = [
                     ("dashboard", "/", "M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25"),
                     ("topology", "/topology", "M4 6h16M6 6v12m12-12v12M4 18h16M12 6v12"),
-                    ("call-records", "/call-records", "M4 4h16v16H4zM4 9h16M4 14h16"),
                     ("system-watch", "/system-watch", "M4.5 4.5h5.25v5.25H4.5V4.5zm9.75 0h5.25v5.25h-5.25V4.5zM4.5 14.25h5.25v5.25H4.5v-5.25zm9.75 0h5.25v5.25h-5.25v-5.25z"),
                     ("connected-peers", "/connected-peers", "M3 9V15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15V9C21 6.17157 21 4.75736 20.1213 3.87868C19.2426 3 17.8284 3 15 3H9 M15 15V16H16V15H15ZM7.70711 6.29289C7.31658 5.90237 6.68342 5.90237 6.29289 6.29289C5.90237 6.68342 5.90237 7.31658 6.29289 7.70711L7.70711 6.29289ZM14 8V15H16V8H14ZM15 14H8V16H15V14ZM15.7071 14.2929L7.70711 6.29289L6.29289 7.70711L14.2929 15.7071L15.7071 14.2929Z"),
                     ("edit-peers", "/edit-peers", "M3 9V15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15V9C21 6.17157 21 4.75736 20.1213 3.87868C19.2426 3 17.8284 3 15 3H9 M15 15V16H16V15H15ZM7.70711 6.29289C7.31658 5.90237 6.68342 5.90237 6.29289 6.29289C5.90237 6.68342 5.90237 7.31658 6.29289 7.70711L7.70711 6.29289ZM14 8V15H16V8H14ZM15 14H8V16H15V14ZM15.7071 14.2929L7.70711 6.29289L6.29289 7.70711L14.2929 15.7071L15.7071 14.2929Z"),
@@ -642,7 +641,8 @@ SPDX-License-Identifier: GPL-2.0-only
                     ("radio-ids", "/radio-ids", "M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"),
                     ("radio", "/radio", "M3.75 7.5l16.5-4.125M12 6.75c-2.708 0-5.363.224-7.948.655C2.956 7.58 2.25 8.507 2.25 9.574v9.176A2.25 2.25 0 004.5 21h15a2.25 2.25 0 002.25-2.25V9.574c0-1.067-.706-1.994-1.802-2.169A48.329 48.329 0 0012 6.75zm-1.683 6.443l-.007.005-.052.036a.53.53 0 00-.082.06.614.614 0 00-.171.403v.207a.612.612 0 00.377.566l.13.054.015.007 2.116.873a2.107 2.107 0 01-.189.422.75.75 0 00.272 1.027.75.75 0 001.028-.273 3.6 3.6 0 00.315-.702l1.416.585a.612.612 0 00.832-.573v-.573a.612.612 0 00-.361-.559l-.014-.007-.13-.06-3.495-1.44a.512.512 0 00-.2-.04.516.516 0 00-.2.04z"),
                     ("services", "/services", "M5.25 14.25h13.5m-13.5 0a3 3 0 01-3-3m3 3a3 3 0 100 6h13.5a3 3 0 100-6m-16.5-3a3 3 0 013-3h13.5a3 3 0 013 3m-19.5 0a4.5 4.5 0 01.9-2.7L5.737 5.1a3.375 3.375 0 012.7-1.35h7.126c1.062 0 2.062.5 2.7 1.35l2.587 3.45a4.5 4.5 0 01.9 2.7m0 0a3 3 0 01-3 3m0 3h.008v.008h-.008v-.008zm0-6h.008v.008h-.008v-.008zm-3 6h.008v.008h-.008v-.008zm0-6h.008v.008h-.008v-.008z"),
-                    ("logs", "/logs", "M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z")
+                    ("logs", "/logs", "M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"),
+                    ("call-records", "/call-records", "M4 4h16v16H4zM4 9h16M4 14h16")
                 ] %}
                 {% set console_icon_d = "M8.25 6.75h7.5M8.25 10.5h7.5M8.25 14.25h4.5m-7.875 6h14.25A2.625 2.625 0 0021.75 17.625V6.375A2.625 2.625 0 0019.125 3.75H4.875A2.625 2.625 0 002.25 6.375v11.25A2.625 2.625 0 004.875 20.25z" %}
                 {% set conf_icon_d = "M4.5 6.75h15M4.5 12h15m-15 5.25h15" %}
@@ -671,7 +671,6 @@ SPDX-License-Identifier: GPL-2.0-only
                                         text-primary-foreground
                                     {% endif %}">
                                     {% if name == 'topology' %}Network Topology
-                                    {% elif name == 'call-records' %}Call Records
                                     {% elif name == 'system-watch' %}System Watch
                                     {% elif name == 'connected-peers' %}Connected Peers
                                     {% elif name == 'talkgroups' %}Configured Talkgroups
@@ -680,6 +679,7 @@ SPDX-License-Identifier: GPL-2.0-only
                                     {% elif name == 'radio' %}Radio ID Commands
                                     {% elif name == 'services' %}Service Management
                                     {% elif name == 'logs' %}System Logs
+                                    {% elif name == 'call-records' %}Call Records
                                     {% else %}
                                         {{ name | capitalize }}
                                     {% endif %}
@@ -781,7 +781,6 @@ SPDX-License-Identifier: GPL-2.0-only
                     <span class="text-muted-foreground border-r border-muted-foreground">&nbsp;</span>
                     <span class="truncate text-muted-foreground font-medium capitalize">{% block breadcrumb %}
                         {% if page == 'topology' %}Network Topology
-                        {% elif page == 'call-records' %}Call Records
                         {% elif page == 'system-watch' %}System Watch
                         {% elif page == 'connected-peers' %}Connected Peers
                         {% elif page == 'talkgroups' %}Configured Talkgroups
@@ -790,6 +789,7 @@ SPDX-License-Identifier: GPL-2.0-only
                         {% elif page == 'radio' %}Radio ID Commands
                         {% elif page == 'services' %}Service Management
                         {% elif page == 'logs' %}System Logs
+                        {% elif page == 'call-records' %}Call Records
                         {% elif page == 'configuration' %}Configuration Files
                         {% else %}
                             {{ page }}
