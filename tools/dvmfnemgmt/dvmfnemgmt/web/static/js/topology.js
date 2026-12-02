@@ -32,7 +32,8 @@
     const animationStorageKey = `dvmmgmt-topology-animation:${location.pathname}`;
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const touchCapable = navigator.maxTouchPoints > 0 || matchMedia("(pointer: coarse)").matches;
-    const maxTrafficBursts = 10;
+    const trafficModes = ["DMR", "P25", "NXDN", "P25P2", "ANALOG", "UNKNOWN"];
+    const trafficModeColors = ["#F5B942", "#42C8F5", "#B58AF5", "#69D391", "#F58278", "#A8B0BA"];
     const maxVisibleTrafficPulses = 160;
     const trafficBurstSpacing = 72;
     const pingBurstSpacingMs = 40;
@@ -1397,6 +1398,13 @@
         return routes;
     }
 
+    /** Normalize call modes without inferring a protocol from channel state. */
+    function trafficModeIndex(mode) {
+        const normalized = String(mode ?? "").toUpperCase().replace(/[\s_-]+/g, "");
+        const index = trafficModes.indexOf(normalized === "P25PHASE2" ? "P25P2" : normalized);
+        return index < 0 ? trafficModes.length - 1 : index;
+    }
+
     /**
      * Consolidate overlapping call paths while retaining their direction.
      * Source-to-root edges are originating TX; root-to-leaf edges are receiving
@@ -1428,6 +1436,7 @@
                     edge = {
                         nodes: [from, to],
                         tone,
+                        modes: new Set(),
                         calls: new Map(),
                         tgids: new Set(),
                         trunk
@@ -1435,6 +1444,7 @@
                     edges.set(key, edge);
                 }
                 edge.calls.set(identity, route.call);
+                edge.modes.add(trafficModeIndex(route.call.mode));
 
                 const tgid = Number(route.call.dstId ?? route.call.tgid);
 
@@ -1486,6 +1496,7 @@
             const trunkKey = flow.trunk ? `${flow.nodes.map((node) => String(node.id)).sort().join("<>")}:${flow.tone}` : null;
             const renderedFlow = {
                 ...flow,
+                pulseModes: [...flow.modes].sort((a, b) => a - b),
                 renderNodes,
                 routeLength: pathLength(renderNodes),
                 trunkKey
@@ -1828,7 +1839,7 @@
         ctx.restore();
     }
 
-    /** Return a cached fixed-pixel ellipse and chevron sprite for one direction. */
+    /** Return a cached fixed-pixel ellipse and chevron sprite for one mode color. */
     function trafficPulseSprite(color) {
         if (trafficPulseSprites.has(color))
             return trafficPulseSprites.get(color);
@@ -2243,13 +2254,14 @@
         // draw animated traffic pulses along the route
         if (phase === "pulses" && fancyAnimations() && !reducedMotion) {
             const routeLength = flow.trunk ? pathLength(nodes) : flow.routeLength || pathLength(nodes);
-            const burstCount = Math.max(1, Math.min(maxTrafficBursts, callCount));
-            // Keep the cycle independent of call count. Otherwise changing the
-            // modulo period relocates every comet already traveling this link.
-            const cycleLength = routeLength + maxTrafficBursts * trafficBurstSpacing + 96;
+            const pulseModes = flow.pulseModes;
+            // Fixed mode slots keep existing pulses stable as other modes join
+            // or leave. Call and talkgroup counts do not change pulse density.
+            const cycleLength = routeLength + trafficModes.length * trafficBurstSpacing + 96;
             const burstDistance = state.trafficDistance % cycleLength;
-            for (let burst = 0; burst < burstCount; burst += 1) {
-                const delay = burst * trafficBurstSpacing;
+            for (const mode of pulseModes) {
+                const pulseColor = trafficModeColors[mode];
+                const delay = mode * trafficBurstSpacing;
                 const distance = burstDistance - delay;
 
                 // skip bursts that have not entered the route yet or have already passed its end
@@ -2261,13 +2273,13 @@
                     const particleDistance = Math.max(0, distance - tail * 7.5);
                     const alpha = 1 - tail / 8;
                     ctx.globalAlpha = alpha;
-                    ctx.fillStyle = flowColor;
-                    ctx.shadowColor = flowColor;
+                    ctx.fillStyle = pulseColor;
+                    ctx.shadowColor = pulseColor;
                     ctx.shadowBlur = tail === 0 ? 20 / state.camera.zoom : 0;
                     drawTrafficParticle(nodes, particleDistance, tail === 0, routeLength);
                 }
 
-                drawTrafficChevron(nodes, distance + 15 / state.camera.zoom, flowColor, routeLength);
+                drawTrafficChevron(nodes, distance + 15 / state.camera.zoom, pulseColor, routeLength);
             }
             ctx.globalAlpha = 1;
             ctx.shadowBlur = 0;
@@ -2390,26 +2402,22 @@
         }
 
         if (fancyAnimations() && !reducedMotion) {
-            const requestedPulses = flows.reduce((total, flow) => total + Math.max(1, Math.min(maxTrafficBursts, flow.calls?.size || 1)), 0);
-            const pulseScale = Math.min(1, maxVisibleTrafficPulses / Math.max(1, requestedPulses));
             let visiblePulses = 0;
             for (const flow of flows) {
                 const nodes = trackNodes.get(flow) || flow.renderNodes || flow.nodes;
                 const routeLength = flow.trunk ? pathLength(nodes) : flow.routeLength || pathLength(nodes);
-                const cycleLength = routeLength + maxTrafficBursts * trafficBurstSpacing + 96;
-                const color = flow.tone === "receive" ? colors.receive : colors.origin;
-                const requested = Math.max(1, Math.min(maxTrafficBursts, flow.calls?.size || 1));
-                const pulseCount = Math.max(1, Math.floor(requested * pulseScale));
+                const cycleLength = routeLength + trafficModes.length * trafficBurstSpacing + 96;
+
                 const burstDistance = state.trafficDistance % cycleLength;
-                for (let burst = 0; burst < pulseCount; burst += 1) {
+                for (const mode of flow.pulseModes) {
                     if (visiblePulses >= maxVisibleTrafficPulses)
                         break;
-                    const distance = burstDistance - burst * trafficBurstSpacing;
+                    const distance = burstDistance - mode * trafficBurstSpacing;
                     if (distance < 0 || distance > routeLength)
                         continue;
                     if (flow.trunk && distance + 20 / state.camera.zoom > (trunkRevealDistances.get(flow) || 0))
                         continue;
-                    drawTrafficPulseSprite(nodes, distance, color, routeLength);
+                    drawTrafficPulseSprite(nodes, distance, trafficModeColors[mode], routeLength);
                     visiblePulses += 1;
                 }
             }

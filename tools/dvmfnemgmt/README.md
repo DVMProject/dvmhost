@@ -182,6 +182,13 @@ shows the local FNE, independently of the selected federation target.
 topology still obtains its REST snapshots. Configure
 `SYSTEM_WATCH_WEBSOCKET_URL` for live channel and call events.
 
+Topology tracks remain orange for TX and blue for RX. In Fancy animation mode,
+each active protocol contributes one staggered pulse per cycle on its shared
+track, independent of call or talkgroup counts. Pulse colors are amber for DMR,
+cyan for P25, violet for NXDN, green for P25P2, coral for Analog, and gray for
+unknown modes. Minimal animation and reduced-motion settings retain their
+existing behavior; large-topology rendering retains its global pulse limit.
+
 When a call's originating peer is absent from the topology, its visible receive
 tracks start at the local FNE and extend to eligible downstream peers. Existing
 talkgroup inclusion, exclusion, active, and affiliation rules still apply. If no

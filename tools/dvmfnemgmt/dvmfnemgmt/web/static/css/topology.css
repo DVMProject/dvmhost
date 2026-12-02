@@ -260,6 +260,30 @@ html {
     overflow: hidden;
 }
 
+.topology-legend .legend-mode-dmr {
+    background: #F5B942;
+}
+
+.topology-legend .legend-mode-p25 {
+    background: #42C8F5;
+}
+
+.topology-legend .legend-mode-nxdn {
+    background: #B58AF5;
+}
+
+.topology-legend .legend-mode-p25p2 {
+    background: #69D391;
+}
+
+.topology-legend .legend-mode-analog {
+    background: #F58278;
+}
+
+.topology-legend .legend-mode-unknown {
+    background: #A8B0BA;
+}
+
 .topology-roster {
     border-left: 1px solid var(--border);
 }
