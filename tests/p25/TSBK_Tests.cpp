@@ -407,6 +407,39 @@ TEST_CASE("TSBK", "[p25][tsbk]") {
         }
     }
 
+    SECTION("Alternate_MBT_Group_Affiliation_Request_Known_Bytes") {
+        // data block octets 0 - 7 of an extended Group Affiliation Request captured off the air
+        //  from a subscriber unit affiliating talkgroup 500 ($01F4); header octets 8 and 9 were
+        //  not captured, the values used here are synthetic
+        const uint8_t captured[] = { 0x10U, 0x01U, 0x01U, 0xF4U, 0x00U, 0x00U, 0x00U, 0x00U };
+
+        data::DataHeader header;
+        header.setFormat(PDUFormatType::AMBT);
+        header.setSAP(PDUSAP::TRUNK_CTRL);
+        header.setMFId(MFG_STANDARD);
+        header.setOutbound(false);
+        header.setLLId(9990001U);
+        header.setBlocksToFollow(1U);
+        header.setAMBTOpcode(TSBKO::IOSP_GRP_AFF);
+        header.setAMBTField8(0xDEU);
+        header.setAMBTField9(0xE0U);
+
+        uint8_t raw[P25_PDU_UNCONFIRMED_LENGTH_BYTES] = { 0U };
+        ::memcpy(raw, captured, sizeof(captured));
+
+        data::DataBlock blocks[1U];
+        blocks[0U].setFormat(header);
+        blocks[0U].setData(raw);
+
+        std::unique_ptr<AMBT> decoded = TSBKFactory::createAMBT(header, blocks);
+        REQUIRE(decoded != nullptr);
+        CHECK(decoded->getLCO() == TSBKO::IOSP_GRP_AFF);
+        CHECK(decoded->getNetId() == 0xDEE01U);
+        CHECK(decoded->getSysId() == 0x001U);
+        CHECK(decoded->getDstId() == 500U);
+        CHECK(decoded->getSrcId() == 9990001U);
+    }
+
     SECTION("RawTSBK_Encode_Decode_NoTrellis") {
         g_logDisplayLevel = 1U;
 
