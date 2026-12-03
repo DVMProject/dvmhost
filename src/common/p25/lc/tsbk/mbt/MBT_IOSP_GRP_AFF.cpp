@@ -45,7 +45,7 @@ bool MBT_IOSP_GRP_AFF::decodeMBT(const data::DataHeader& dataHeader, const data:
 
     m_netId = (uint32_t)((tsbkValue >> 44) & 0xFFFFFU);                             // Network ID
     m_sysId = (uint32_t)((tsbkValue >> 32) & 0xFFFU);                               // System ID
-    m_dstId = (uint32_t)((tsbkValue >> 24) & 0xFFFFU);                              // Talkgroup Address
+    m_dstId = (uint32_t)((tsbkValue >> 16) & 0xFFFFU);                              // Talkgroup Address
     m_srcId = dataHeader.getLLId();                                                 // Source Radio Address
 
     return true;
