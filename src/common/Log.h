@@ -329,6 +329,11 @@ namespace log_stacktrace
          */
         static void handleSignal(int signo, siginfo_t* info, void* _ctx)
         {
+            // Emit a minimal diagnostic before best-effort unwinding, which may fail
+            // when the interrupted thread holds allocator or library locks.
+            static const char fatalMessage[] = "UNRECOVERABLE FATAL ERROR!\n";
+            (void)::write(STDERR_FILENO, fatalMessage, sizeof(fatalMessage) - 1U);
+
             ucontext_t *uctx = static_cast<ucontext_t *>(_ctx);
 
             backward::StackTrace st;
@@ -381,13 +386,15 @@ namespace log_stacktrace
             p.print(st, traceStream);
             const std::string trace = traceStream.str();
 
-            log_internal::LogInternal(5U, "UNRECOVERABLE FATAL ERROR!");
+            // Do not use LogInternal here: fatal logging exits before the trace
+            // is written and before the original signal can produce a core dump.
             if (s_foreground > 0) {
                 ::fwrite(trace.data(), sizeof(char), trace.size(), stderr);
                 ::fflush(stderr);
             }
 
             if (g_useSyslog) {
+                ::syslog(LOG_CRIT, "UNRECOVERABLE FATAL ERROR!");
                 size_t lineStart = 0U;
                 while (lineStart < trace.size()) {
                     size_t lineEnd = trace.find('\n', lineStart);
@@ -469,11 +476,10 @@ namespace log_stacktrace
             handleSignal(signo, info, _ctx);
 
             // try to forward the signal.
-            raise(info->si_signo);
+            raise(signo);
 
             // terminate the process immediately.
-            puts("Abnormal termination.");
-            _exit(EXIT_FAILURE);
+            _exit(128 + signo);
         }
     };
 #endif // BACKWARD_SYSTEM_LINUX || BACKWARD_SYSTEM_DARWIN
@@ -734,7 +740,8 @@ namespace log_stacktrace
             p.snippet = false;
             p.color_mode = backward::ColorMode::never;
 
-            log_internal::LogInternal(2U, "UNRECOVERABLE FATAL ERROR!");
+            // Do not use LogInternal here: fatal logging exits before the trace
+            // is written and before the original signal can produce a core dump.
             p.print(st, std::cerr);
 
             std::string filePath = log_internal::GetLogFilePath();
