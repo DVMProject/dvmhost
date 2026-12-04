@@ -45,6 +45,7 @@ class DVMAPIClient:
         "version": ("GET", "/version"),
         "status": ("GET", "/status"),
         "voice-ch": ("GET", "/voice-ch"),
+        "fne-peer-diagnostics": ("GET", "/peer/diagnostics"),
         "fne-peerlist": ("GET", "/peer/query"),
         "fne-peer-query": ("GET", "/peer/query"),
         "fne-peercount": ("GET", "/peer/count"),
@@ -404,6 +405,16 @@ class DVMAPIClient:
         if command in self._SIMPLE_COMMANDS:
             method, endpoint = self._SIMPLE_COMMANDS[command]
             return RequestSpec(method=method, endpoint=endpoint)
+
+        if command == 'fne-peer-diagnostics-update':
+            if len(args) != 3:
+                raise ValueError('Expected <peerId> <endPeerId> <durationSeconds>')
+            first, last, seconds = (int(value) for value in args)
+            if not (1 <= first <= last < 999999999 and 0 <= seconds <= 86400):
+                raise ValueError('Invalid peer range or duration (0..86400 seconds)')
+            return RequestSpec(method='PUT', endpoint='/peer/diagnostics', payload={
+                'peerId': first, 'endPeerId': last, 'durationSeconds': seconds,
+            })
 
         if command == 'fne-reset-peer':
             if not args or args[0] is None:

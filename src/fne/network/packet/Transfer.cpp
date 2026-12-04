@@ -130,6 +130,10 @@ void MetadataNetwork::PacketHandler::transfer(TrafficNetwork* network, MetadataN
                                 return;
                             }
 
+                            // apply after connection and length validation, before log/metrics output
+                            if (network->peerDiagnosticRules().silenced(peerId))
+                                return;
+
                             const size_t payloadLength = (size_t)(req->length - TRANSFER_PCKT_HDR_LEN);
                             std::string payload((const char *)(req->buffer + TRANSFER_PCKT_HDR_LEN), payloadLength);
 

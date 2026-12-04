@@ -109,6 +109,7 @@ TrafficNetwork::TrafficNetwork(HostFNE* host, const std::string& address, uint16
     m_peerReplicaPeersMutex(),
     m_peerAffiliations(),
     m_peerAffiliationsMutex(),
+    m_peerDiagnosticRules(),
     m_affiliationUpdateMutex(),
     m_unitRouteRegistry(),
     m_subscriberOperations(5, 10),

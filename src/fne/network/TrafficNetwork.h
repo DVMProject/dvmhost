@@ -48,6 +48,7 @@
 #include "fne/network/SubscriberOperationStore.h"
 #include "fne/network/UnitRouteRegistry.h"
 #include "fne/network/HAParameters.h"
+#include "fne/network/PeerDiagnosticRules.h"
 #include "fne/PatchStatusRegistry.h"
 #include "fne/CryptoContainer.h"
 
@@ -386,6 +387,12 @@ namespace network
          */
         void setPeerReplica(bool replica);
 
+        /**
+         * @brief Gets runtime diagnostic suppression rules owned by this network.
+         * @returns Thread-safe rule store; valid for this network's lifetime.
+         */
+        PeerDiagnosticRules& peerDiagnosticRules() { return m_peerDiagnosticRules; }
+
     private:
 #if defined(CATCH2_TEST_COMPILATION)
         friend class ::FNETestHooks;
@@ -463,6 +470,7 @@ namespace network
         typedef std::pair<uint32_t, std::shared_ptr<fne_lookups::AffiliationLookup>> PeerAffiliationMapPair;
         concurrent::unordered_map<uint32_t, std::shared_ptr<fne_lookups::AffiliationLookup>> m_peerAffiliations;
         mutable std::mutex m_peerAffiliationsMutex;
+        PeerDiagnosticRules m_peerDiagnosticRules;
         mutable std::mutex m_affiliationUpdateMutex;
         UnitRouteRegistry m_unitRouteRegistry;
         SubscriberOperationStore m_subscriberOperations;

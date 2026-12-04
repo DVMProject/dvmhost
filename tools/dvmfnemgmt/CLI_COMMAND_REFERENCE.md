@@ -249,3 +249,38 @@ talkgroup ACL. Missing names leave numeric IDs visible. Page numbers past the
 last matching page are clamped to that page. The public tool queries SQLite
 completed calls only; legacy-log queries and their source-RID filter are not
 supported.
+
+### Temporary peer diagnostic suppression
+
+Use privileged FNE commands to silence diagnostic transfers received from a peer
+or inclusive range of peer IDs. Report commands are available without enable:
+
+```text
+show fne peer-diagnostics
+fne peer-diagnostics silence 123456 --seconds 600
+fne peer-diagnostics silence 123000 --end-peer 123999 --seconds 3600
+fne peer-diagnostics resume 123456
+fne peer-diagnostics resume 123000 --end-peer 123999
+```
+
+Silence defaults to 600 seconds; valid durations are 1 through 86400 seconds.
+Peer IDs must be 1 through 999999998. Rules expire automatically, survive peer
+reconnects, and are cleared when the FNE restarts. They also cover peers that
+connect after the rule is created. An update replaces the duration only within
+its requested range; resuming part of a range preserves suppression outside it.
+At most 1024 active range fragments are allowed; an update exceeding this limit
+fails without changing active rules.
+
+The authenticated REST interface is `GET /peer/diagnostics` to list rules and
+`PUT /peer/diagnostics` to change them. PUT requires integer `peerId`,
+`endPeerId` (use the same ID for one peer), and `durationSeconds` (zero resumes):
+
+```json
+{"peerId":123000,"endPeerId":123999,"durationSeconds":600}
+```
+
+GET returns `status: 200` and a `rules` array with `peerId`, `endPeerId`, and
+`remainingSeconds`. This suppresses received diagnostic log and diagnostic
+metrics output at the FNE. Peer-local logging, activity logs, status messages,
+voice traffic, and the global diagnostic-transfer setting retain their existing
+behavior. Suppression does not instruct the peer to stop transmitting logs.

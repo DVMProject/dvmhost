@@ -243,6 +243,7 @@ class DVMMgmtCLI(Cmd):
     
     show_fne_parser = show_subparsers.add_parser('fne', help='Show read-only FNE reports')
     show_fne_subparsers = show_fne_parser.add_subparsers(dest='show_fne_cmd')
+    show_fne_subparsers.add_parser('peer-diagnostics', help='Show temporary diagnostic suppression')
     show_fne_subparsers.add_parser('health', help='Show configured FNE health')
     for report in ('version', 'peer-list', 'peer-count', 'tgid-list', 'affiliations', 'grants'):
         show_fne_subparsers.add_parser(report, help=f'Show FNE {report}')
@@ -700,6 +701,14 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     # fne force-update
     fne_forceupdate_parser = fne_subparsers.add_parser('force-update', help='Force FNE list update (requires enable)')
     
+    diagnostics_parser = fne_subparsers.add_parser(
+        'peer-diagnostics', help='Temporarily silence received peer diagnostics (requires enable)'
+    )
+    diagnostics_parser.add_argument('action', choices=['silence', 'resume'])
+    diagnostics_parser.add_argument('peer_id', type=int, help='First peer ID (inclusive)')
+    diagnostics_parser.add_argument('--end-peer', type=int, help='Last peer ID (inclusive)')
+    diagnostics_parser.add_argument('--seconds', type=int, help='Silence duration, 1..86400 (default 600)')
+
     # fne reset-peer
     fne_resetpeer_parser = fne_subparsers.add_parser('reset-peer', help='Reset peer connection (requires enable)')
     fne_resetpeer_parser.add_argument('peer_id', type=int, help='Peer ID')
@@ -739,6 +748,19 @@ Press [Enter] to continue or Ctrl+C to cancel: """
                 self._display_fne_result(result)
                 if result.get('success'):
                     self.poutput("[  OK  ] FNE list update forced")
+            elif args.fne_cmd == 'peer-diagnostics':
+                if args.action == 'resume' and args.seconds is not None:
+                    self.perror('--seconds is only valid with silence')
+                    return
+                seconds = (600 if args.seconds is None else args.seconds) if args.action == 'silence' else 0
+                if args.action == 'silence' and not 1 <= seconds <= 86400:
+                    self.perror('Silence duration must be 1..86400 seconds')
+                    return
+                last = args.peer_id if args.end_peer is None else args.end_peer
+                result = self.system_api.call('fne-peer-diagnostics-update', args.peer_id, last, seconds)
+                self._display_fne_result(result)
+                if result.get('success'):
+                    self.poutput(f"[  OK  ] Peer diagnostics {args.action}: {args.peer_id}-{last}")
             elif args.fne_cmd == 'reset-peer':
                 result = self.system_api.call('fne-reset-peer', args.peer_id)
                 self._display_fne_result(result)
@@ -799,6 +821,7 @@ Press [Enter] to continue or Ctrl+C to cancel: """
 
             commands = {
                 'version': ('version', self._format_version_output),
+                'peer-diagnostics': ('fne-peer-diagnostics', self._format_peer_diagnostics_output),
                 'peer-list': ('fne-peerlist', self._format_peerlist_output),
                 'peer-count': ('fne-peercount', self._format_peercount_output),
                 'tgid-list': ('fne-tgidlist', self._format_tgidlist_output),
@@ -915,6 +938,17 @@ Press [Enter] to continue or Ctrl+C to cancel: """
         except Exception as e:
             self.poutput(f"Error formatting peer count output: {e}")
     
+    def _format_peer_diagnostics_output(self, data: dict) -> None:
+        """Display active diagnostic suppression ranges and their remaining lifetime."""
+        rules = data.get('rules', [])
+        if not rules:
+            self.poutput('No peer diagnostic suppression rules active.')
+        for rule in rules:
+            self.poutput(
+                f"Peers {rule['peerId']}-{rule['endPeerId']}: "
+                f"silenced for {rule['remainingSeconds']} more seconds"
+            )
+
     def _format_peerlist_output(self, data: dict):
         """Format peer list output from JSON response.
         

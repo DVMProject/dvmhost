@@ -32,6 +32,7 @@ using namespace fne_restapi;
 #include <cstring>
 
 #include <memory>
+#include <cmath>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -679,6 +680,9 @@ void RESTAPI::initializeEndpoints()
 
     m_dispatcher.match(FNE_GET_PEER_QUERY).get(REST_API_BIND(RESTAPI::restAPI_GetPeerQuery, this));
     m_dispatcher.match(FNE_GET_PEER_COUNT).get(REST_API_BIND(RESTAPI::restAPI_GetPeerCount, this));
+    m_dispatcher.match(FNE_PEER_DIAGNOSTICS)
+        .get(REST_API_BIND(RESTAPI::restAPI_GetPeerDiagnostics, this))
+        .put(REST_API_BIND(RESTAPI::restAPI_PutPeerDiagnostics, this));
     m_dispatcher.match(FNE_PUT_PEER_RESET).put(REST_API_BIND(RESTAPI::restAPI_PutPeerReset, this));
     m_dispatcher.match(FNE_PUT_PEER_RESET_CONN).put(REST_API_BIND(RESTAPI::restAPI_PutPeerResetConn, this));
 
@@ -986,6 +990,77 @@ void RESTAPI::restAPI_GetPeerCount(const HTTPPayload& request, HTTPPayload& repl
     }
 
     reply.payload(response);
+}
+
+/* Lists the active temporary diagnostic suppression ranges. */
+
+void RESTAPI::restAPI_GetPeerDiagnostics(const HTTPPayload& request, HTTPPayload& reply, const RequestMatch& match)
+{
+    if (!validateAuth(request, reply))
+        return;
+    if (m_network == nullptr) {
+        errorPayload(reply, "Traffic network unavailable", HTTPPayload::SERVICE_UNAVAILABLE);
+        return;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    json::array rules;
+    for (const auto& rule : m_network->peerDiagnosticRules().snapshot(now)) {
+        json::object entry;
+        entry["peerId"].set<uint32_t>(rule.first);
+        entry["endPeerId"].set<uint32_t>(rule.last);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(rule.expires - now).count();
+        const uint32_t remaining = static_cast<uint32_t>((ms + 999) / 1000);
+        entry["remainingSeconds"].set<uint32_t>(remaining);
+        rules.push_back(json::value(entry));
+    }
+    json::object response;
+    setResponseDefaultStatus(response);
+    response["rules"].set<json::array>(rules);
+    reply.payload(response);
+}
+
+/* Updates a temporary diagnostic suppression range without changing peer state. */
+
+void RESTAPI::restAPI_PutPeerDiagnostics(const HTTPPayload& request, HTTPPayload& reply, const RequestMatch& match)
+{
+    if (!validateAuth(request, reply))
+        return;
+    if (m_network == nullptr) {
+        errorPayload(reply, "Traffic network unavailable", HTTPPayload::SERVICE_UNAVAILABLE);
+        return;
+    }
+    json::object req;
+    if (!parseRequestBody(request, reply, req))
+        return;
+
+    // The JSON library's integer predicate also accepts fractional/negative numbers.
+    // Validate the numeric value before converting to a protocol-width integer.
+    const auto validInteger = [&req](const char* key, double minimum, double maximum) {
+        if (!req[key].is<double>())
+            return false;
+        const double value = req[key].get<double>();
+        return std::isfinite(value) && value >= minimum && value <= maximum && std::floor(value) == value;
+    };
+    if (!validInteger("peerId", 1.0, 999999998.0) ||
+        !validInteger("endPeerId", 1.0, 999999998.0) ||
+        !validInteger("durationSeconds", 0.0, 86400.0)) {
+        errorPayload(reply, "Expected integer peerId/endPeerId (1..999999998) and durationSeconds (0..86400)");
+        return;
+    }
+    const uint32_t first = static_cast<uint32_t>(req["peerId"].get<double>());
+    const uint32_t last = static_cast<uint32_t>(req["endPeerId"].get<double>());
+    const uint32_t seconds = static_cast<uint32_t>(req["durationSeconds"].get<double>());
+    if (last < first) {
+        errorPayload(reply, "endPeerId must be at least peerId");
+        return;
+    }
+    if (!m_network->peerDiagnosticRules().update(first, last, seconds)) {
+        errorPayload(reply, "Diagnostic suppression rule capacity exceeded");
+        return;
+    }
+    LogInfoEx(LOG_REST, "Peer diagnostics, range %u-%u, duration %u seconds (0 resumes)", first, last, seconds);
+    errorPayload(reply, "OK", HTTPPayload::OK);
 }
 
 /* REST API endpoint; implements get peer reset request. */

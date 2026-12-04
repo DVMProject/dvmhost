@@ -27,6 +27,7 @@
 
 #define FNE_GET_PEER_QUERY              "/peer/query"
 #define FNE_GET_PEER_COUNT              "/peer/count"
+#define FNE_PEER_DIAGNOSTICS            "/peer/diagnostics"
 #define FNE_PUT_PEER_RESET              "/peer/reset"
 #define FNE_PUT_PEER_RESET_CONN         "/peer/connreset"
 

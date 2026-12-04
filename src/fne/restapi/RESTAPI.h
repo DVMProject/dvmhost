@@ -201,6 +201,20 @@ namespace fne_restapi
          */
         void restAPI_PutPeerReset(const HTTPPayload& request, HTTPPayload& reply, const restapi::RequestMatch& match);
         /**
+         * @brief Lists active temporary peer diagnostic suppression ranges.
+         * @param request HTTP request.
+         * @param reply HTTP reply.
+         * @param match HTTP request matcher.
+         */
+        void restAPI_GetPeerDiagnostics(const HTTPPayload& request, HTTPPayload& reply, const restapi::RequestMatch& match);
+        /**
+         * @brief Silences or resumes diagnostic transfers for an inclusive peer range.
+         * @param request Authenticated JSON request containing peerId, endPeerId, and durationSeconds.
+         * @param reply HTTP reply.
+         * @param match HTTP request matcher.
+         */
+        void restAPI_PutPeerDiagnostics(const HTTPPayload& request, HTTPPayload& reply, const restapi::RequestMatch& match);
+        /**
          * @brief REST API endpoint; implements put reset upstream peer connection request.
          * @param request HTTP request.
          * @param reply HTTP reply.

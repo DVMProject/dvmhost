@@ -18,6 +18,8 @@
 #include "fne/restapi/RESTAPI.h"
 #include "fne/restapi/RESTDefines.h"
 #include "remote/RESTClient.h"
+#include "fne/HostFNE.h"
+#include "fne/network/TrafficNetwork.h"
 
 #include <asio.hpp>
 #include <chrono>
@@ -464,4 +466,65 @@ TEST_CASE("FNE REST reload endpoints refresh their configured lookup tables", "[
     CHECK(peers.find(2002U).peerDefault());
     CHECK_FALSE(tgs.find(3001U, 1U).isInvalid());
     CHECK(tgs.find(3002U, 1U).isInvalid());
+}
+
+TEST_CASE("FNE REST diagnostic suppression validates and updates peer ranges", "[fne][restapi][peer-diagnostics]")
+{
+    std::string configFile("fne-test.yml");
+    HostFNE host(configFile);
+    network::TrafficNetwork traffic(&host, "127.0.0.1", 62031U, 999999U, "test", "test",
+        false, false, false, false, true, true, true, true, true,
+        0U, false, true, true, true, 5U, 10U, 2U);
+    const uint16_t port = reserveLoopbackPort();
+    ScopedRESTAPI server(port);
+    server.api.setNetwork(&traffic);
+
+    json::object update;
+    update["peerId"] = json::value(100.0);
+    update["endPeerId"] = json::value(200.0);
+    update["durationSeconds"] = json::value(60.0);
+    sendRequest(port, HTTP_PUT, FNE_PEER_DIAGNOSTICS, update);
+    REQUIRE(traffic.peerDiagnosticRules().silenced(100U));
+    auto response = sendRequest(port, HTTP_GET, FNE_PEER_DIAGNOSTICS);
+    REQUIRE(response["rules"].get<json::array>().size() == 1U);
+    const auto entry = response["rules"].get<json::array>()[0U].get<json::object>();
+    CHECK(entry.at("peerId").get<uint32_t>() == 100U);
+    CHECK(entry.at("remainingSeconds").get<uint32_t>() <= 60U);
+
+    SECTION("Invalid numeric and missing fields leave rules unchanged") {
+        for (const auto& key : {"peerId", "endPeerId", "durationSeconds"}) {
+            for (double value : {-1.0, 0.5, 1000000000.0}) {
+                json::object invalid = update;
+                invalid[key] = json::value(value);
+                json::object rejected;
+                CHECK(RESTClient::send("127.0.0.1", port, TEST_PASSWORD, HTTP_PUT,
+                    FNE_PEER_DIAGNOSTICS, invalid, rejected, false, 1000, false) == HTTPPayload::BAD_REQUEST);
+                REQUIRE(traffic.peerDiagnosticRules().silenced(100U));
+            }
+            json::object invalid = update;
+            invalid.erase(key);
+            json::object rejected;
+            CHECK(RESTClient::send("127.0.0.1", port, TEST_PASSWORD, HTTP_PUT,
+                FNE_PEER_DIAGNOSTICS, invalid, rejected, false, 1000, false) == HTTPPayload::BAD_REQUEST);
+        }
+    }
+    SECTION("Resume a subrange and list the remaining ranges") {
+        update["peerId"] = json::value(120.0);
+        update["endPeerId"] = json::value(150.0);
+        update["durationSeconds"] = json::value(0.0);
+        sendRequest(port, HTTP_PUT, FNE_PEER_DIAGNOSTICS, update);
+        CHECK_FALSE(traffic.peerDiagnosticRules().silenced(130U));
+        CHECK(traffic.peerDiagnosticRules().silenced(119U));
+        CHECK(traffic.peerDiagnosticRules().silenced(151U));
+        response = sendRequest(port, HTTP_GET, FNE_PEER_DIAGNOSTICS);
+        CHECK(response["rules"].get<json::array>().size() == 2U);
+    }
+    SECTION("Authentication is required for reads and writes") {
+        for (const auto& method : {HTTP_GET, HTTP_PUT}) {
+            json::object rejected;
+            CHECK(RESTClient::send("127.0.0.1", port, "wrong-password", method,
+                FNE_PEER_DIAGNOSTICS, update, rejected, false, 1000, false) != HTTPPayload::OK);
+        }
+        REQUIRE(traffic.peerDiagnosticRules().silenced(100U));
+    }
 }
