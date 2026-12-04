@@ -62,6 +62,24 @@ The modem protocol implements a very simplistic framing mechanism for transmitti
 
 It is important to note the Length parameter of the packet buffer should be the length of the **entire** packet not just the payload.
 
+The host receive parser retains the selected short/long framing across transport
+reads. Before reading an opcode or payload, it rejects total lengths smaller than
+the applicable header or larger than its 2000-byte receive buffer. The existing
+host short-frame limit remains 249 bytes. A framing error resets parsing to look
+for a new frame start; the protocol has no checksum or escape mechanism that
+would guarantee recovery within arbitrary corrupted payload bytes.
+
+Native and V.24 status handlers validate the complete fields they consume before
+updating host state. NAK handlers reject missing command/reason fields and the
+unsupported long form. Debug output validates numbered argument lengths and
+prints long byte dumps directly from the bounded receive buffer.
+
+Host transport regression tests run with `dvmtests '[modem]' --reporter compact`.
+They use an in-memory `IModemPort` to exercise wire parsing, split reads, malformed
+lengths, read errors, native/V.24 status handling, and P25 receive queue boundaries.
+These tests do not emulate RF timing, hardware FIFOs, or a complete modem boot and
+configuration exchange.
+
 #### 2.3.1 Modem Opcodes
 The opcode defines which operation/command being transmitted.
 

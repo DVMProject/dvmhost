@@ -693,10 +693,12 @@ void Modem::clock(uint32_t ms)
                     break;
                 }
 
-                uint8_t data = 1U;
-                m_rxP25Queue.addData(&data, 1U);
+                uint8_t length[2U];
+                length[0U] = 0x00U;
+                length[1U] = 0x01U;
+                m_rxP25Queue.addData(length, 2U);
 
-                data = TAG_LOST;
+                uint8_t data = TAG_LOST;
                 m_rxP25Queue.addData(&data, 1U);
             }
         }
@@ -859,6 +861,11 @@ void Modem::clock(uint32_t ms)
         /** General */
         case CMD_GET_STATUS:
         {
+            if (m_rspDoubleLength || m_length < 12U) {
+                LogError(LOG_MODEM, "Invalid modem status response, len = %u", m_length);
+                break;
+            }
+
             m_isHotspot = (m_buffer[3U] & 0x01U) == 0x01U;
 
             // override hotspot flag if we're forcing hotspot
@@ -972,6 +979,11 @@ void Modem::clock(uint32_t ms)
 
         case CMD_NAK:
         {
+            if (m_rspDoubleLength || m_length < 5U) {
+                LogError(LOG_MODEM, "Invalid modem NAK response, len = %u", m_length);
+                break;
+            }
+
             LogWarning(LOG_MODEM, "NAK, command = 0x%02X (%s), reason = %u (%s)", m_buffer[3U], cmdToString(m_buffer[3U]).c_str(), m_buffer[4U], rsnToString(m_buffer[4U]).c_str());
             switch (m_buffer[4U]) {
                 case RSN_RINGBUFF_FULL:
@@ -1157,25 +1169,28 @@ uint32_t Modem::readDMRFrame2(uint8_t* data)
 
 uint32_t Modem::peekP25FrameLength()
 {
-    if (m_rxP25Queue.isEmpty())
+    std::lock_guard<std::mutex> lock(m_p25ReadLock);
+    if (m_rxP25Queue.dataSize() < 2U)
         return 0U;
 
     uint8_t length[2U];
     ::memset(length, 0x00U, 2U);
-    m_rxP25Queue.peek(length, 2U);
+    if (!m_rxP25Queue.peek(length, 2U))
+        return 0U;
 
     uint16_t len = 0U;
     len = (length[0U] << 8) + length[1U];
 #if DEBUG_MODEM
     LogDebugEx(LOG_MODEM, "Modem::peekP25FrameLength()", "len = %u, dataSize = %u", len, m_rxP25Queue.dataSize());
 #endif
-    // this ensures we never get in a situation where we have length stuck on the queue
-    if (m_rxP25Queue.dataSize() == 2U && len > m_rxP25Queue.dataSize()) {
-        m_rxP25Queue.get(length, 2U); // ensure we pop the length off
+    // Reserve one byte so the ring cannot confuse a full buffer with an empty one.
+    if (len == 0U || uint32_t(len) + 2U >= m_rxP25Queue.length()) {
+        LogError(LOG_MODEM, "Invalid P25 Rx queue record length, len = %u, clearing the buffer", len);
+        m_rxP25Queue.clear();
         return 0U;
     }
 
-    if (m_rxP25Queue.dataSize() >= len) {
+    if (m_rxP25Queue.dataSize() >= uint32_t(len) + 2U) {
         return len;
     }
 
@@ -1189,26 +1204,28 @@ uint32_t Modem::readP25Frame(uint8_t* data)
     assert(data != nullptr);
     std::lock_guard<std::mutex> lock(m_p25ReadLock);
 
-    if (m_rxP25Queue.isEmpty())
+    if (m_rxP25Queue.dataSize() < 2U)
         return 0U;
 
     uint8_t length[2U];
     ::memset(length, 0x00U, 2U);
-    m_rxP25Queue.peek(length, 2U);
+    if (!m_rxP25Queue.peek(length, 2U))
+        return 0U;
 
     uint16_t len = 0U;
     len = (length[0U] << 8) + length[1U];
 
-    // this ensures we never get in a situation where we have length stuck on the queue
-    if (m_rxP25Queue.dataSize() == 2U && len > m_rxP25Queue.dataSize()) {
-        m_rxP25Queue.get(length, 2U); // ensure we pop the length off
+    // Reserve one byte so the ring cannot confuse a full buffer with an empty one.
+    if (len == 0U || uint32_t(len) + 2U >= m_rxP25Queue.length()) {
+        LogError(LOG_MODEM, "Invalid P25 Rx queue record length, len = %u, clearing the buffer", len);
+        m_rxP25Queue.clear();
         return 0U;
     }
 
-    if (m_rxP25Queue.dataSize() >= len) {
-        m_rxP25Queue.get(length, 2U); // ensure we pop the length off
-        m_rxP25Queue.get(data, len);
-        
+    if (m_rxP25Queue.dataSize() >= uint32_t(len) + 2U) {
+        if (!m_rxP25Queue.get(length, 2U) || !m_rxP25Queue.get(data, len))
+            return 0U;
+
         return len;
     }
 
@@ -1632,17 +1649,24 @@ void Modem::injectP25Frame(const uint8_t* data, uint32_t length)
     assert(data != nullptr);
     assert(length > 0U);
 
+    std::lock_guard<std::mutex> lock(m_p25ReadLock);
     if (m_p25Enabled) {
+        if (length > 0xFFFDU || length + 4U >= m_rxP25Queue.length()) {
+            LogError(LOG_MODEM, "Injected P25 frame is too large, len = %u", length);
+            return;
+        }
+        if (m_rxP25Queue.freeSpace() <= length + 4U) {
+            LogError(LOG_MODEM, "Insufficient P25 Rx queue space for injected frame, clearing the buffer");
+            m_rxP25Queue.clear();
+            return;
+        }
         if (m_trace)
             Utils::dump(1U, "Injected P25 Data", data, length);
 
-        uint8_t val = length;
-        m_rxP25Queue.addData(&val, 1U);
-
-        val = TAG_DATA;
-        m_rxP25Queue.addData(&val, 1U);
-        val = 0x01U;    // valid sync
-        m_rxP25Queue.addData(&val, 1U);
+        const uint32_t recordLength = length + 2U;
+        uint8_t header[] = {0x00U, 0x00U, TAG_DATA, 0x01U};
+        SET_UINT16(recordLength, header, 0U);
+        m_rxP25Queue.addData(header, 4U);
 
         m_rxP25Queue.addData(data, length);
     }
@@ -2839,11 +2863,7 @@ void Modem::printDebug(const uint8_t* buffer, uint16_t len)
         return;
 
     if (m_rspDoubleLength && buffer[3U] == CMD_DEBUG_DUMP) {
-        uint8_t data[512U];
-        ::memset(data, 0x00U, 512U);
-        ::memcpy(data, buffer, len);
-
-        Utils::dump(1U, "Modem Debug Dump", data, len);
+        Utils::dump(1U, "Modem Debug Dump", buffer, len);
         return;
     }
     else {
@@ -2851,6 +2871,13 @@ void Modem::printDebug(const uint8_t* buffer, uint16_t len)
             LogError(LOG_MODEM, "Invalid debug data received from the modem, len = %u", len);
             return;
         }
+    }
+
+    // Each numbered debug command appends zero through four 16-bit values.
+    if (buffer[2U] >= CMD_DEBUG1 && buffer[2U] <= CMD_DEBUG5 &&
+        len < 3U + 2U * (buffer[2U] - CMD_DEBUG1)) {
+        LogError(LOG_MODEM, "Truncated modem debug response, command = %02X, len = %u", buffer[2U], len);
+        return;
     }
 
     if (buffer[2U] == CMD_DEBUG1) {
@@ -2892,7 +2919,6 @@ void Modem::printDebug(const uint8_t* buffer, uint16_t len)
 RESP_TYPE_DVM Modem::getResponse()
 {
     uint8_t retries = 0U;
-    m_rspDoubleLength = false;
 
     while (true) {
         // get the start of the frame or nothing at all
@@ -2918,9 +2944,7 @@ RESP_TYPE_DVM Modem::getResponse()
                 return RTM_ERROR;
             }
 
-            if (m_buffer[0U] == DVM_LONG_FRAME_START) {
-                m_rspDoubleLength = true;
-            }
+            m_rspDoubleLength = m_buffer[0U] == DVM_LONG_FRAME_START;
 
             //LogDebugEx(LOG_MODEM, "Modem::getResponse()", "RESP_START");
 
@@ -3002,6 +3026,14 @@ RESP_TYPE_DVM Modem::getResponse()
 
         // get the frame type
         if (m_rspState == RESP_TYPE) {
+            const uint32_t headerLength = m_rspDoubleLength ? 4U : 3U;
+            if (m_length < headerLength || m_length > BUFFER_LENGTH) {
+                LogError(LOG_MODEM, "Invalid modem response length, len = %u, header = %u, maximum = %u",
+                    m_length, headerLength, BUFFER_LENGTH);
+                m_rspState = RESP_START;
+                m_rspOffset = 0U;
+                return RTM_ERROR;
+            }
             //LogDebugEx(LOG_MODEM, "Modem::getResponse()", "RESP_TYPE, getting frame type");
             int ret = m_port->read(m_buffer + m_rspOffset, 1U);
             if (ret < 0) {

@@ -650,8 +650,9 @@ namespace modem
         void injectDMRFrame2(const uint8_t* data, uint32_t length);
         /**
          * @brief Internal helper to inject P25 frame data as if it came from the air interface modem.
-         * @param[in] data Data to write to ring buffer.
-         * @param length Length of data to write.
+         * @param[in] data P25 frame bytes, excluding the tag and sync byte; copied before returning.
+         * @param length Number of frame bytes, greater than zero and no greater than 65533.
+         * The complete record must fit in the receive queue with one byte reserved.
          */
         void injectP25Frame(const uint8_t* data, uint32_t length);
         /**

@@ -225,10 +225,12 @@ void ModemV24::clock(uint32_t ms)
                     break;
                 }
 
-                uint8_t data = 1U;
-                m_rxP25Queue.addData(&data, 1U);
+                uint8_t length[2U];
+                length[0U] = 0x00U;
+                length[1U] = 0x01U;
+                m_rxP25Queue.addData(length, 2U);
 
-                data = TAG_LOST;
+                uint8_t data = TAG_LOST;
                 m_rxP25Queue.addData(&data, 1U);
             }
         }
@@ -237,6 +239,11 @@ void ModemV24::clock(uint32_t ms)
         /** General */
         case CMD_GET_STATUS:
         {
+            if (m_rspDoubleLength || m_length < 11U) {
+                LogError(LOG_MODEM, "Invalid modem status response, len = %u", m_length);
+                break;
+            }
+
             m_isHotspot = (m_buffer[3U] & 0x01U) == 0x01U;
 
             // override hotspot flag if we're forcing hotspot
@@ -349,6 +356,11 @@ void ModemV24::clock(uint32_t ms)
 
         case CMD_NAK:
         {
+            if (m_rspDoubleLength || m_length < 5U) {
+                LogError(LOG_MODEM, "Invalid modem NAK response, len = %u", m_length);
+                break;
+            }
+
             LogWarning(LOG_MODEM, "NAK, command = 0x%02X (%s), reason = %u (%s)", m_buffer[3U], cmdToString(m_buffer[3U]).c_str(), m_buffer[4U], rsnToString(m_buffer[4U]).c_str());
             switch (m_buffer[4U]) {
                 case RSN_RINGBUFF_FULL:
