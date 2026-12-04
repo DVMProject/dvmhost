@@ -386,6 +386,10 @@ namespace log_stacktrace
             p.print(st, traceStream);
             const std::string trace = traceStream.str();
 
+            /*
+            ** DO NOT DUMB. VERY DANGER TO DUMB HERE.
+            */
+
             // Do not use LogInternal here: fatal logging exits before the trace
             // is written and before the original signal can produce a core dump.
             if (s_foreground > 0) {
@@ -739,6 +743,10 @@ namespace log_stacktrace
             p.address = true;
             p.snippet = false;
             p.color_mode = backward::ColorMode::never;
+
+            /*
+            ** DO NOT DUMB. VERY DANGER TO DUMB HERE.
+            */
 
             // Do not use LogInternal here: fatal logging exits before the trace
             // is written and before the original signal can produce a core dump.
