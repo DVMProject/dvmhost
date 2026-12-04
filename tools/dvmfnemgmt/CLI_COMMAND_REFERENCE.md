@@ -284,3 +284,34 @@ GET returns `status: 200` and a `rules` array with `peerId`, `endPeerId`, and
 metrics output at the FNE. Peer-local logging, activity logs, status messages,
 voice traffic, and the global diagnostic-transfer setting retain their existing
 behavior. Suppression does not instruct the peer to stop transmitting logs.
+
+### Multiple FNEs
+
+Diagnostic rules are local to each FNE. Use the configured FNE target list to
+control another FNE or all enabled targets from the same CLI session:
+
+```text
+show fne targets
+show fne peer-diagnostics --all-targets
+fne peer-diagnostics silence 1000519 --target CR2 --seconds 600
+show fne peer-diagnostics --target CR2
+fne peer-diagnostics silence 1000000 --end-peer 1000999 --all-targets --seconds 600
+fne peer-diagnostics resume 1000519 --all-targets
+```
+
+`--target` accepts a configured target ID (exact match) or display name
+(case-insensitive; quote names containing spaces). IDs take precedence over
+names. Unknown, disabled, or ambiguous targets are rejected. `--target` and
+`--all-targets` are mutually exclusive. Omitting both uses the primary
+`API_HOST`/`SYSTEM_PORT` endpoint; each command prints its selected endpoint.
+
+Targets reuse the existing `FNE_HEALTH_NODE_<n>_*` entries in `console.conf`,
+including each target's host, port, REST ACL, SSL settings, and enabled flag.
+`show fne targets` lists the enabled IDs, names, and endpoints without passwords.
+If no target entries exist, the primary system is the fallback target. If entries
+exist but all are disabled, explicit target operations fail without sending requests.
+
+`--all-targets` contacts every enabled configured FNE independently and reports
+success or failure per target plus a summary. It does not discover other FNEs or
+propagate rules through the FNE network, and it does not roll back successful
+updates if another target fails. Configure every FNE that needs the rule.
