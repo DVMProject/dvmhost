@@ -315,3 +315,47 @@ exist but all are disabled, explicit target operations fail without sending requ
 success or failure per target plus a summary. It does not discover other FNEs or
 propagate rules through the FNE network, and it does not roll back successful
 updates if another target fails. Configure every FNE that needs the rule.
+
+### FNE target selection for reports and management
+
+The following commands accept mutually exclusive `--target <ID-or-name>` and
+`--all-targets` options, using the same enabled `FNE_HEALTH_NODE_<n>_*` endpoints
+as peer diagnostics:
+
+| Commands | Target behavior |
+| --- | --- |
+| `show fne version`, `peer-list`, `peer-count`, `tgid-list` | Query selected FNEs independently |
+| `show fne affiliations`, `unit-registrations` (alias `unit-regs`), `grants` | Report each selected FNE's runtime state |
+| `show fne health` | Filter health collection to selected FNEs |
+| `show stats`, `show spanning-tree` | Show each FNE's statistics/version or topology |
+| `fne force-update`, `reset-peer <peerId>` | Apply the operation to selected FNEs |
+| `fne rid-commit`, `tgid-commit`, `peer-commit` | Persist ACLs on selected FNEs |
+| `fne reset-total-calls-counter`, `reset-active-calls-counter`, `reset-call-collisions-counter` | Reset counters on selected FNEs |
+| `reload rids`, `talkgroups`, `peer-list`, `crypto` | Request configuration reloads over each selected FNE's REST API |
+
+```text
+show fne targets
+show fne peer-list --all-targets
+show fne affiliations --target CR2
+show fne health --target CR2
+show stats --all-targets
+show spanning-tree --target CR2
+fne reset-peer 1000519 --target CR2
+fne force-update --all-targets
+reload talkgroups --all-targets
+fne peer-commit --target CR2
+```
+
+Target IDs match exactly; display names match case-insensitively. IDs take
+precedence over names. Unknown, disabled, or ambiguous selections fail before
+sending requests. Each result identifies the endpoint, and all-target operations
+continue after individual failures and print a success count. Successful updates
+are not rolled back when another target fails.
+
+Without target flags, existing behavior is preserved: health reports cover all
+enabled configured targets; other reports and FNE operations use their existing
+default endpoint, and reload commands retain their existing manager behavior.
+Explicitly targeted reloads read files configured on the selected FNE; they do
+not copy or edit the console's local files. Service/process restarts do not
+support FNE target flags. SKYNET's `reload --system` and `show fne peer-list
+--system public` cannot be combined with FNE target selectors.

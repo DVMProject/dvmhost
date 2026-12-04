@@ -58,9 +58,9 @@ class FNEHealthManager:
     def __init__(self, config: ConsoleConfig):
         self.config = config
 
-    def collect(self) -> List[Dict[str, Any]]:
-        """Return normalized health state for all enabled FNE targets."""
+    def collect(self, targets=None) -> List[Dict[str, Any]]:
+        """Return normalized health for selected targets or all enabled FNEs."""
         return [
             collect_fne_health(target, self.config.fne_health_timeout_sec)
-            for target in self.config.enabled_fne_health_targets()
+            for target in (self.config.enabled_fne_health_targets() if targets is None else targets)
         ]

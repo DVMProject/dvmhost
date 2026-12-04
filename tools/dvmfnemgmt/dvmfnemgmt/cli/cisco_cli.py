@@ -27,6 +27,7 @@ from rich.console import Console
 from rich.table import Table
 from rich import print as rprint
 
+from dvmfnemgmt.cli.fne_targets import add_fne_target_arguments, select_fne_targets, run_fne_command
 from dvmfnemgmt.core.config import ConsoleConfig
 from dvmfnemgmt.core.process_manager import ProcessManager
 from dvmfnemgmt.core.log_manager import LogManager
@@ -246,9 +247,6 @@ class DVMMgmtCLI(Cmd):
     show_diagnostics_parser = show_fne_subparsers.add_parser(
         'peer-diagnostics', help='Show temporary diagnostic suppression'
     )
-    show_diagnostics_targets = show_diagnostics_parser.add_mutually_exclusive_group()
-    show_diagnostics_targets.add_argument('--target', help='Configured FNE target ID or name')
-    show_diagnostics_targets.add_argument('--all-targets', action='store_true', help='Query all enabled FNE targets')
     show_fne_subparsers.add_parser('targets', help='List configured FNE targets')
     show_fne_subparsers.add_parser('health', help='Show configured FNE health')
     for report in ('version', 'peer-list', 'peer-count', 'tgid-list', 'affiliations', 'grants'):
@@ -263,6 +261,12 @@ class DVMMgmtCLI(Cmd):
     show_calls_parser.add_argument('--end-time', help='Inclusive ISO-8601 completion time upper bound')
     show_calls_parser.add_argument('--page', type=int, default=1)
     show_calls_parser.add_argument('--page-size', type=int, default=50)
+
+    for report_name in ('version', 'peer-list', 'peer-count', 'tgid-list', 'affiliations',
+                        'unit-registrations', 'grants', 'health', 'peer-diagnostics'):
+        add_fne_target_arguments(show_fne_subparsers.choices[report_name])
+    add_fne_target_arguments(show_spanningtree_parser)
+    add_fne_target_arguments(show_stats_parser)
 
     @with_argparser(show_parser)
     def do_show(self, args):
@@ -287,7 +291,7 @@ class DVMMgmtCLI(Cmd):
                 show_threads=getattr(args, 'threads', False)
             )
         elif args.show_cmd == 'stats':
-            self._show_stats()
+            self._show_stats(args)
         elif args.show_cmd == 'peers':
             # Check if show-passwords flag is used without privileged mode
             if getattr(args, 'show_passwords', False) and not self.privileged_mode:
@@ -295,7 +299,7 @@ class DVMMgmtCLI(Cmd):
                 return
             self._show_peers(getattr(args, 'show_passwords', False))
         elif args.show_cmd == 'spanning-tree':
-            self._show_spanning_tree()
+            self._show_spanning_tree(args)
         elif args.show_cmd == 'fne':
             self._show_fne_report(args)
         elif args.show_cmd == 'radio-ids':
@@ -435,37 +439,13 @@ class DVMMgmtCLI(Cmd):
             except Exception as e:
                 self.perror(f"Failed to get thread list: {e}")
     
-    def _show_stats(self):
-        """Show FNE statistics."""
-        try:
-            result = self.system_api.call('fne-stats')
-            
-            if not result.get('success'):
-                self.perror(f"Failed to get stats: {result.get('error', 'Unknown error')}")
-                return
-            
-            # Get FNE version separately
-            version_result = self.system_api.call('version')
-            fne_version = version_result.get('version', 'N/A') if version_result.get('success') else 'N/A'
-            
-            self._format_stats_output(result, fne_version)
-        
-        except Exception as e:
-            self.perror(f"Error getting stats: {e}")
+    def _show_stats(self, args=None):
+        """Show statistics and version from each selected FNE."""
+        self._run_fne_command(args, 'fne-stats', formatter=self._format_stats_output, include_version=True)
 
-    def _show_spanning_tree(self):
-        """Show network spanning tree topology."""
-        try:
-            result = self.system_api.call('fne-spanning-tree')
-            
-            if not result.get('success'):
-                self.perror(f"Failed to get spanning tree: {result.get('error', 'Unknown error')}")
-                return
-            
-            self._format_spanning_tree_output(result)
-        
-        except Exception as e:
-            self.perror(f"Error getting spanning tree: {e}")
+    def _show_spanning_tree(self, args=None):
+        """Show network spanning tree topology for selected FNEs."""
+        self._run_fne_command(args, 'fne-spanning-tree', formatter=self._format_spanning_tree_output)
 
     def _show_memory(self):
         """Show system memory usage via 'free -m'."""
@@ -642,9 +622,11 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     # ========== System Management ==========
     
     reload_parser = argparse.ArgumentParser()
-    reload_parser.add_argument('target', choices=['service', 'rids', 'talkgroups', 'peer-list', 'crypto'])
+    reload_parser.add_argument('reload_kind', choices=['service', 'rids', 'talkgroups', 'peer-list', 'crypto'])
     reload_parser.add_argument('name', nargs='?', help='Service name (fne, sysview)')
     
+    add_fne_target_arguments(reload_parser)
+
     @with_argparser(reload_parser)
     def do_reload(self, args):
         """Reload service or configuration"""
@@ -653,7 +635,24 @@ Press [Enter] to continue or Ctrl+C to cancel: """
             return
         
         try:
-            if args.target == 'service':
+            explicit_target = args.target is not None or args.all_targets
+            if explicit_target:
+                commands = {
+                    'rids': ('fne-reload-rids', 'Radio IDs reloaded'),
+                    'talkgroups': ('fne-reload-tgs', 'Talkgroups reloaded'),
+                    'peer-list': ('fne-reload-peerlist', 'Peer list reloaded'),
+                    'crypto': ('fne-reload-crypto', 'Crypto containers reloaded'),
+                }
+                if args.reload_kind not in commands:
+                    self.perror('FNE target selectors apply only to REST-backed configuration reloads')
+                    return
+                if args.name is not None or getattr(args, 'pid', None) is not None:
+                    self.perror('Service names and process IDs cannot be combined with FNE reload targets')
+                    return
+                command, message = commands[args.reload_kind]
+                self._run_fne_command(args, command, success_message=message)
+                return
+            if args.reload_kind == 'service':
                 if not args.name:
                     self.perror("Service name required")
                     return
@@ -672,23 +671,23 @@ Press [Enter] to continue or Ctrl+C to cancel: """
                 else:
                     self.perror(f"[FAILED] Failed to restart {args.name}")
             
-            elif args.target == 'rids':
+            elif args.reload_kind == 'rids':
                 self.poutput("Reloading radio IDs...")
                 result = self.rid_mgr.reload()
                 self.poutput("[  OK  ] Radio IDs reloaded")
             
-            elif args.target == 'talkgroups':
+            elif args.reload_kind == 'talkgroups':
                 self.poutput("Reloading talkgroups...")
                 result = self.tg_mgr.reload()
                 self.poutput("[  OK  ] Talkgroups reloaded")
 
-            elif args.target == 'peer-list':
+            elif args.reload_kind == 'peer-list':
                 result = self.system_api.call('fne-reload-peerlist')
                 self._display_fne_result(result)
                 if result.get('success'):
                     self.poutput("[  OK  ] Peer list reloaded")
             
-            elif args.target == 'crypto':
+            elif args.reload_kind == 'crypto':
                 result = self.system_api.call('fne-reload-crypto')
                 self._display_fne_result(result)
                 if result.get('success'):
@@ -714,9 +713,7 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     diagnostics_parser.add_argument('peer_id', type=int, help='First peer ID (inclusive)')
     diagnostics_parser.add_argument('--end-peer', type=int, help='Last peer ID (inclusive)')
     diagnostics_parser.add_argument('--seconds', type=int, help='Silence duration, 1..86400 (default 600)')
-    diagnostics_targets = diagnostics_parser.add_mutually_exclusive_group()
-    diagnostics_targets.add_argument('--target', help='Configured FNE target ID or name')
-    diagnostics_targets.add_argument('--all-targets', action='store_true', help='Apply to all enabled FNE targets')
+
 
     # fne reset-peer
     fne_resetpeer_parser = fne_subparsers.add_parser('reset-peer', help='Reset peer connection (requires enable)')
@@ -740,6 +737,9 @@ Press [Enter] to continue or Ctrl+C to cancel: """
     # fne reset-call-collisions-counter
     fne_resetcallcollisionscounter_parser = fne_subparsers.add_parser('reset-call-collisions-counter', help='Reset call collisions counter (requires enable)')
     
+    for command_parser in fne_subparsers.choices.values():
+        add_fne_target_arguments(command_parser)
+
     @with_argparser(fne_parser)
     def do_fne(self, args):
         """FNE management commands (requires enable)"""
@@ -752,12 +752,7 @@ Press [Enter] to continue or Ctrl+C to cancel: """
             return
         
         try:
-            if args.fne_cmd == 'force-update':
-                result = self.system_api.call('fne-force-update')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] FNE list update forced")
-            elif args.fne_cmd == 'peer-diagnostics':
+            if args.fne_cmd == 'peer-diagnostics':
                 if args.action == 'resume' and args.seconds is not None:
                     self.perror('--seconds is only valid with silence')
                     return
@@ -770,48 +765,26 @@ Press [Enter] to continue or Ctrl+C to cancel: """
                     self.perror('Peer range must be within 1..999999998 and ordered')
                     return
                 self._run_peer_diagnostics(args, args.peer_id, last, seconds)
-            elif args.fne_cmd == 'reset-peer':
-                result = self.system_api.call('fne-reset-peer', args.peer_id)
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput(f"[  OK  ] Peer {args.peer_id} connection reset")
-            
-            elif args.fne_cmd == 'rid-commit':
-                result = self.system_api.call('fne-rid-commit')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] RID ACL saved to disk")
-            
-            elif args.fne_cmd == 'tgid-commit':
-                result = self.system_api.call('fne-tgid-commit')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] TGID ACL saved to disk")
-            
-            elif args.fne_cmd == 'peer-commit':
-                result = self.system_api.call('fne-peer-commit')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] Peer ACL saved to disk")
+            else:
+                commands = {
+                    'force-update': ('fne-force-update', 'FNE list update forced'),
+                    'reset-peer': ('fne-reset-peer', f"Peer {getattr(args, 'peer_id', '')} connection reset"),
+                    'rid-commit': ('fne-rid-commit', 'RID ACL saved to disk'),
+                    'tgid-commit': ('fne-tgid-commit', 'TGID ACL saved to disk'),
+                    'peer-commit': ('fne-peer-commit', 'Peer ACL saved to disk'),
+                    'reset-total-calls-counter': ('fne-reset-total-calls', 'Total calls counter reset'),
+                    'reset-active-calls-counter': ('fne-reset-active-calls', 'Active calls counter reset'),
+                    'reset-call-collisions-counter': ('fne-reset-call-collisions', 'Call collisions counter reset'),
+                }
+                command, message = commands[args.fne_cmd]
+                params = ()
+                if args.fne_cmd == 'reset-peer':
+                    if not 1 <= args.peer_id < 999999999:
+                        self.perror('Peer ID must be within 1..999999998')
+                        return
+                    params = (args.peer_id,)
+                self._run_fne_command(args, command, params=params, success_message=message)
 
-            elif args.fne_cmd == 'reset-total-calls-counter':
-                result = self.system_api.call('fne-reset-total-calls')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] Total calls counter reset")
-
-            elif args.fne_cmd == 'reset-active-calls-counter':
-                result = self.system_api.call('fne-reset-active-calls')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] Active calls counter reset")
-
-            elif args.fne_cmd == 'reset-call-collisions-counter':
-                result = self.system_api.call('fne-reset-call-collisions')
-                self._display_fne_result(result)
-                if result.get('success'):
-                    self.poutput("[  OK  ] Call collisions counter reset")
-        
         except Exception as e:
             self.perror(f"Error: {e}")
 
@@ -829,7 +802,7 @@ Press [Enter] to continue or Ctrl+C to cancel: """
                 self._run_peer_diagnostics(args)
                 return
             if args.show_fne_cmd == 'health':
-                self._show_fne_health()
+                self._show_fne_health(args)
                 return
 
             api = self.system_api
@@ -845,11 +818,7 @@ Press [Enter] to continue or Ctrl+C to cancel: """
                 'grants': ('fne-grants', self._format_grants_output),
             }
             command, formatter = commands[args.show_fne_cmd]
-            result = api.call(command)
-            if result.get('success'):
-                formatter(result)
-            else:
-                self._display_api_error(result)
+            self._run_fne_command(args, command, formatter=formatter, default_api=api)
         except Exception as e:
             self.perror(f"Error: {e}")
 
@@ -881,7 +850,7 @@ Press [Enter] to continue or Ctrl+C to cancel: """
             self.perror(f"Error: {e}")
 
 
-    def _show_fne_health(self) -> None:
+    def _show_fne_health(self, args=None) -> None:
         """Show normalized health and alarm details for configured FNE targets."""
         table = Table(title="FNE Health")
         table.add_column("Target")
@@ -889,7 +858,10 @@ Press [Enter] to continue or Ctrl+C to cancel: """
         table.add_column("Overall")
         table.add_column("Reason Codes")
         table.add_column("Details")
-        for node in self.health_mgr.collect():
+        targets = None
+        if getattr(args, 'target', None) is not None or getattr(args, 'all_targets', False):
+            targets = select_fne_targets(self.config, getattr(args, 'target', None))
+        for node in self.health_mgr.collect(targets=targets):
             health = node["health"]
             table.add_row(
                 node["name"],
@@ -959,50 +931,19 @@ Press [Enter] to continue or Ctrl+C to cancel: """
             scheme = 'https' if target.use_ssl else 'http'
             self.poutput(f"{target.id}: {target.name} ({scheme}://{target.host}:{target.port})")
 
-    def _run_peer_diagnostics(self, args, *update) -> None:
-        """Query or update selected FNEs and report each result independently."""
-        selected = []
-        if args.target is None and not args.all_targets:
-            selected.append(('default', self.system_api))
-        else:
-            targets = self.config.enabled_fne_health_targets()
-            if args.target is not None:
-                matches = [target for target in targets if target.id == args.target]
-                if not matches:
-                    matches = [target for target in targets if target.name.casefold() == args.target.casefold()]
-                if len(matches) != 1:
-                    self.perror('Unknown, disabled, or ambiguous FNE target; use show fne targets')
-                    return
-                targets = matches
-            if not targets:
-                self.perror('No enabled FNE targets configured')
-                return
-            for target in targets:
-                client = DVMAPIClient(
-                    host=target.host, port=target.port, password=target.password,
-                    use_ssl=target.use_ssl, verify_ssl=target.verify_ssl,
-                    max_retries=0,
-                )
-                selected.append((f'{target.name} [{target.id}]', client))
+    def _run_fne_command(self, args, command, **kwargs) -> None:
+        """Execute a REST command with common FNE selection and result reporting."""
+        run_fne_command(self, args, command, client_factory=DVMAPIClient, **kwargs)
 
-        command = 'fne-peer-diagnostics-update' if update else 'fne-peer-diagnostics'
-        successes = 0
-        for label, client in selected:
-            self.poutput(f"FNE {label} ({client.host}:{client.port})")
-            try:
-                result = client.call(command, *update)
-                if result.get('success'):
-                    successes += 1
-                    if update:
-                        self.poutput(f"[  OK  ] Peer diagnostics {args.action}: {update[0]}-{update[1]}")
-                    else:
-                        self._format_peer_diagnostics_output(result)
-                else:
-                    self._display_api_error(result)
-            except Exception as exc:
-                self.perror(f"FNE {label}: {exc}")
-        if args.all_targets:
-            self.poutput(f"FNE results: {successes}/{len(selected)} succeeded")
+    def _run_peer_diagnostics(self, args, *update) -> None:
+        """Query or update diagnostic rules on the selected FNE endpoints."""
+        if update:
+            self._run_fne_command(
+                args, 'fne-peer-diagnostics-update', params=update,
+                success_message=f'Peer diagnostics {args.action}: {update[0]}-{update[1]}',
+            )
+        else:
+            self._run_fne_command(args, 'fne-peer-diagnostics', formatter=self._format_peer_diagnostics_output)
 
     def _format_peer_diagnostics_output(self, data: dict) -> None:
         """Display active diagnostic suppression ranges and their remaining lifetime."""
