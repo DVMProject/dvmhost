@@ -526,6 +526,11 @@ system:
         #   grant is released. The control channel automatically permits the selected
         #   remote voice channel before emitting a grant; no separate permit-control
         #   flag is required.
+        #
+        # IMPORTANT FOR STRICT CONVENTIONAL CHANNELS:
+        #   You must omit (comment out or remove from the configuration) the controlCh.rpcAddress entry,
+        #   and controlCh.rpcPort must be set to 0.
+        #
         authoritative: true
 
         # Channel Identity (corresponds to the appropriate entry in the iden_table file).
@@ -542,9 +547,9 @@ system:
         #   These parameters should be left default for dedicated control channels.
         #
         controlCh:
-            # RPC IP Address for control channel. (If blank, notifications are disabled.)
+            # RPC IP Address for control channel. (If commented out, notifications are disabled, and conventional mode is enabled.)
             rpcAddress: 127.0.0.1
-            # RPC Port number for control channel. (If 0, notifications are disabled.)
+            # RPC Port number for control channel. (If 0, notifications are disabled, and conventional mode is enabled.)
             rpcPort: 0
             # RPC access password for control channel.
             rpcPassword: "ULTRA-VERY-SECURE-DEFAULT"
