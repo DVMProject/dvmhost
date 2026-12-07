@@ -398,6 +398,18 @@ namespace fne_restapi
         void restAPI_GetAdjMapCommit(const HTTPPayload& request, HTTPPayload& reply, const restapi::RequestMatch& match);
 
         /*
+        ** Crypto Key Container Operations
+        */
+
+        /**
+         * @brief REST API endpoint; queries the current list of loaded crypto keys
+         * @param request HTTP request.
+         * @param reply HTTP reply.
+         * @param match HTTP request matcher.
+        */
+        void restAPI_GetCryptoKeyList(const HTTPPayload& request, HTTPPayload& reply, const restapi::RequestMatch& match);
+
+        /*
         ** Refresh and Statistics/Metadata Operations
         */
 
