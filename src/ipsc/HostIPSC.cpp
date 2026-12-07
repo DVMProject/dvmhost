@@ -60,11 +60,13 @@ HostIPSC::~HostIPSC()
     if (m_ipsc != nullptr) {
         m_ipsc->close();
         delete m_ipsc;
+        m_ipsc = nullptr;
     }
 
     if (m_network != nullptr) {
         m_network->close();
         delete m_network;
+        m_network = nullptr;
     }
 }
 
@@ -168,12 +170,14 @@ int HostIPSC::run()
     if (m_ipsc != nullptr) {
         m_ipsc->close();
         delete m_ipsc;
+        m_ipsc = nullptr;
     }
 
     ::LogSetNetwork(nullptr);
     if (m_network != nullptr) {
         m_network->close();
         delete m_network;
+        m_network = nullptr;
     }
 
     return EXIT_SUCCESS;
