@@ -712,6 +712,8 @@ void RESTAPI::initializeEndpoints()
     m_dispatcher.match(FNE_PUT_ADJ_MAP_DELETE).put(REST_API_BIND(RESTAPI::restAPI_PutAdjMapDelete, this));
     m_dispatcher.match(FNE_GET_ADJ_MAP_COMMIT).get(REST_API_BIND(RESTAPI::restAPI_GetAdjMapCommit, this));
 
+    m_dispatcher.match(FNE_GET_CRYPTO_KEYS_LIST).get(REST_API_BIND(RESTAPI::restAPI_GetCryptoKeyList, this));
+
     m_dispatcher.match(FNE_GET_FORCE_UPDATE).get(REST_API_BIND(RESTAPI::restAPI_GetForceUpdate, this));
 
     m_dispatcher.match(FNE_GET_RELOAD_TGS).get(REST_API_BIND(RESTAPI::restAPI_GetReloadTGs, this));
@@ -2032,6 +2034,48 @@ void RESTAPI::restAPI_GetAdjMapCommit(const HTTPPayload& request, HTTPPayload& r
     LogInfoEx(LOG_REST, "request to commit and save adjacent site map");
     m_adjSiteMapLookup->commit();
 
+    reply.payload(response);
+}
+
+/*
+** Crypto Key Container Operations
+*/
+
+/* REST API endpoint; queries the current list of loaded crypto keys */
+
+void RESTAPI::restAPI_GetCryptoKeyList(const HTTPPayload& request, HTTPPayload& reply, const restapi::RequestMatch& match)
+{
+    if (!validateAuth(request, reply)) {
+        return;
+    }
+
+    json::object response = json::object();
+    setResponseDefaultStatus(response);
+
+    json::array keys = json::array();
+
+    if (m_cryptoLookup != nullptr) {
+        if (m_cryptoLookup->keys().size() > 0) {
+            for (auto entry : m_cryptoLookup->keys()) {
+                json::object keyObj = json::object();
+
+                uint8_t algId = entry.algId();
+                uint32_t kId = entry.kId();
+                std::string name = entry.name();
+                uint32_t sln = entry.sln();
+
+                keyObj["algId"].set<uint8_t>(algId);
+                keyObj["keyId"].set<uint32_t>(kId);
+                keyObj["name"].set<std::string>(name);
+                keyObj["sln"].set<uint32_t>(sln);
+
+                keys.push_back(json::value(keyObj));
+            }
+        }
+    }
+
+    response["keys"].set<json::array>(keys);
+    LogInfoEx(LOG_REST, "request to list loaded crypto keys");
     reply.payload(response);
 }
 

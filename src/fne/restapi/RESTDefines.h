@@ -62,6 +62,8 @@
 #define FNE_PUT_ADJ_MAP_DELETE          "/adjmap/delete"
 #define FNE_GET_ADJ_MAP_COMMIT          "/adjmap/commit"
 
+#define FNE_GET_CRYPTO_KEYS_LIST        "/keys/list"
+
 #define FNE_GET_FORCE_UPDATE            "/force-update"
 
 #define FNE_GET_RELOAD_TGS              "/reload-tgs"
