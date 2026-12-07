@@ -710,6 +710,8 @@ The modem shall transmit:
 
 Upon reception, the host shall perform whatever operations necessary to handle a transmission loss event.
 
+The host queues this notification as a single `TAG_LOST` byte without a sync flag or RF payload. It handles the notification without decoding RF data. During an active Phase 1 voice call, the host keeps the call context and clears its duplicate-LDU history so the next valid LDU can be processed even if it has the same DUID as the last received LDU. Loss counting, the loss watchdog, and frame-loss threshold termination remain active; this notification does not reconstruct missing audio or indicate an exact number of lost LDUs.
+
 #### 2.6.3 Clear
 This opcode is utilized to clear the FIFO buffer for P25.
 

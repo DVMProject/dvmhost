@@ -453,6 +453,9 @@ bool Control::processFrame(uint8_t* data, uint32_t len)
 {
     assert(data != nullptr);
 
+    if (len == 0U)
+        return false;
+
     bool sync = data[1U] == 0x01U;
 
     if (data[0U] == modem::TAG_LOST) {

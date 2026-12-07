@@ -700,7 +700,8 @@ bool Control::processFrame(uint8_t* data, uint32_t len)
 {
     assert(data != nullptr);
 
-    bool sync = data[1U] == 0x01U;
+    if (len == 0U)
+        return false;
 
     if (data[0U] == modem::TAG_LOST) {
         if (m_frameLossCnt > m_frameLossThreshold) {
@@ -716,6 +717,10 @@ bool Control::processFrame(uint8_t* data, uint32_t len)
             if (m_rfState == RS_RF_AUDIO || m_rfState == RS_RF_DATA) {
                 m_rfLossWatchdog.start();
                 ++m_frameLossCnt;
+
+                // a loss breaks the observed LDU sequence without ending the call
+                if (m_rfState == RS_RF_AUDIO)
+                    m_voice->m_lastDUID = DUID::TDU;
             }
             else {
                 m_frameLossCnt = 0U;
@@ -727,7 +732,16 @@ bool Control::processFrame(uint8_t* data, uint32_t len)
                 return false;
             }
         }
+
+        // loss notifications contain only a tag, not a sync flag or RF payload
+        return false;
     }
+
+    // the TDU is the shortest RF frame, including over-the-air status bits
+    if (len < P25_TDU_FRAME_LENGTH_BYTES + 2U)
+        return false;
+
+    bool sync = data[1U] == 0x01U;
 
     if (m_rfState == RS_RF_AUDIO || m_rfState == RS_RF_DATA) {
         // if RF TG hang is disabled, keep the loss watchdog alive from inbound

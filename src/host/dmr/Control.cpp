@@ -479,6 +479,9 @@ bool Control::processFrame(uint32_t slotNo, uint8_t *data, uint32_t len)
 {
     assert(data != nullptr);
 
+    if (len == 0U)
+        return false;
+
     switch (slotNo) {
     case 1U:
         return m_slot1->processFrame(data, len);

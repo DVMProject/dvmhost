@@ -31,6 +31,7 @@
 #include "host/HostTestHooks.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstring>
 #include <thread>
@@ -2584,6 +2585,84 @@ TEST_CASE("P25 processFrame accepts calibration-based RF LDU2 frame after LDU1",
     REQUIRE(HostTestHooks::p25RFState(*harness.m_control) == RS_RF_AUDIO);
     REQUIRE(harness.m_control->getLastSrcId() == 1U);
     REQUIRE(harness.m_control->getLastDstId() == 1U);
+}
+
+TEST_CASE("P25 RF loss accepts the next repeated LDU without decoding stale payload",
+    "[p25][host][rf][loss]")
+{
+    const bool lastLDU2 = GENERATE(false, true);
+    const bool stalePayload = GENERATE(false, true);
+    P25HostHarness harness;
+    harness.m_control->reset();
+
+    uint8_t ldu1[p25::defines::P25_LDU_FRAME_LENGTH_BYTES + 2U];
+    uint8_t ldu2[p25::defines::P25_LDU_FRAME_LENGTH_BYTES + 2U];
+    buildP25RFFrame(CAL_P25_LDU1_1K, ldu1);
+    buildP25RFFrame(CAL_P25_LDU2_1K, ldu2);
+    HostTestHooks::p25StampRFFrameNID(*harness.m_control, ldu1, p25::defines::DUID::LDU1);
+    HostTestHooks::p25StampRFFrameNID(*harness.m_control, ldu2, p25::defines::DUID::LDU2);
+    // Complete late entry before checking the steady-state LDU sequence.
+    REQUIRE(harness.m_control->processFrame(ldu1, sizeof(ldu1)));
+    REQUIRE(harness.m_control->processFrame(ldu2, sizeof(ldu2)));
+    if (!lastLDU2)
+        REQUIRE(harness.m_control->processFrame(ldu1, sizeof(ldu1)));
+
+    uint8_t* repeated = lastLDU2 ? ldu2 : ldu1;
+    REQUIRE_FALSE(harness.m_control->processFrame(repeated, sizeof(ldu1)));
+
+    uint8_t lost = modem::TAG_LOST;
+    uint8_t stale[sizeof(ldu1)];
+    ::memcpy(stale, repeated, sizeof(stale));
+    stale[0U] = modem::TAG_LOST;
+    // Only the tag belongs to the notification, even when old frame bytes remain.
+    REQUIRE_FALSE(harness.m_control->processFrame(stalePayload ? stale : &lost, 1U));
+    REQUIRE(HostTestHooks::p25RFState(*harness.m_control) == RS_RF_AUDIO);
+    REQUIRE(HostTestHooks::p25RFLossWatchdog(*harness.m_control).isRunning());
+    REQUIRE(harness.m_control->getLastSrcId() == 1U);
+    REQUIRE(harness.m_control->getLastDstId() == 1U);
+    REQUIRE(harness.m_control->processFrame(repeated, sizeof(ldu1)));
+    REQUIRE_FALSE(harness.m_control->processFrame(repeated, sizeof(ldu1)));
+    REQUIRE(harness.m_control->processFrame(lastLDU2 ? ldu1 : ldu2, sizeof(ldu1)));
+}
+
+TEST_CASE("P25 RF loss notifications preserve watchdog and threshold cleanup",
+    "[p25][host][rf][loss]")
+{
+    P25HostHarness harness;
+    harness.m_control->reset();
+    uint8_t lost = modem::TAG_LOST;
+    REQUIRE_FALSE(harness.m_control->processFrame(&lost, 1U));
+    REQUIRE(HostTestHooks::p25RFState(*harness.m_control) == RS_RF_LISTENING);
+
+    uint8_t frame[p25::defines::P25_LDU_FRAME_LENGTH_BYTES + 2U];
+    buildP25RFFrame(CAL_P25_LDU1_1K, frame);
+    HostTestHooks::p25StampRFFrameNID(*harness.m_control, frame, p25::defines::DUID::LDU1);
+    REQUIRE(harness.m_control->processFrame(frame, sizeof(frame)));
+
+    SECTION("watchdog expires after a loss") {
+        REQUIRE_FALSE(harness.m_control->processFrame(&lost, 1U));
+        Timer& watchdog = HostTestHooks::p25RFLossWatchdog(*harness.m_control);
+        watchdog.clock(expireTimerTicks(watchdog));
+        harness.m_control->clock();
+    }
+    SECTION("repeated loss reaches the configured threshold") {
+        for (uint32_t i = 0U; i < p25::defines::DEFAULT_FRAME_LOSS_THRESHOLD + 2U &&
+            HostTestHooks::p25RFState(*harness.m_control) == RS_RF_AUDIO; ++i)
+            REQUIRE_FALSE(harness.m_control->processFrame(&lost, 1U));
+    }
+    REQUIRE(HostTestHooks::p25RFState(*harness.m_control) == RS_RF_LISTENING);
+    REQUIRE_FALSE(HostTestHooks::p25RFLossWatchdog(*harness.m_control).isRunning());
+}
+
+TEST_CASE("P25 processFrame rejects records shorter than the minimum RF frame",
+    "[p25][host][rf][loss]")
+{
+    P25HostHarness harness;
+    uint8_t frame[p25::defines::P25_TDU_FRAME_LENGTH_BYTES + 2U] = {};
+    frame[0U] = modem::TAG_DATA;
+    for (uint32_t len = 0U; len < sizeof(frame); ++len)
+        REQUIRE_FALSE(harness.m_control->processFrame(frame, len));
+    REQUIRE(HostTestHooks::p25RFState(*harness.m_control) == RS_RF_LISTENING);
 }
 
 TEST_CASE("P25 rfTGHang expiry ends active RF call and returns to listening", "[p25][host][control][rf]")
