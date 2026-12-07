@@ -9,6 +9,8 @@
  */
 #include "Defines.h"
 #include "p25/lc/tsbk/mbt/MBT_IOSP_GRP_AFF.h"
+#include "Log.h"
+#include "Utils.h"
 
 using namespace p25;
 using namespace p25::defines;
@@ -43,9 +45,15 @@ bool MBT_IOSP_GRP_AFF::decodeMBT(const data::DataHeader& dataHeader, const data:
 
     ulong64_t tsbkValue = AMBT::toValue(dataHeader, pduUserData);
 
-    m_netId = (uint32_t)((tsbkValue >> 44) & 0xFFFFFU);                             // Network ID
-    m_sysId = (uint32_t)((tsbkValue >> 32) & 0xFFFU);                               // System ID
-    m_dstId = (uint32_t)((tsbkValue >> 16) & 0xFFFFU);                              // Talkgroup Address
+    if (m_mfId == P25DEF::MFG_MOT) {
+        m_sysId = (uint32_t)((dataHeader.getAMBTField8() & 0x0FU) << 8) |
+            ((dataHeader.getAMBTField9() & 0xFFU) << 0);                            // System ID
+        m_dstId = (uint32_t)((tsbkValue >> 24) & 0xFFFFU);                          // Talkgroup Address
+    } else {
+        m_netId = (uint32_t)((tsbkValue >> 44) & 0xFFFFFU);                         // Network ID
+        m_sysId = (uint32_t)((tsbkValue >> 32) & 0xFFFU);                           // System ID
+        m_dstId = (uint32_t)((tsbkValue >> 16) & 0xFFFFU);                          // Talkgroup Address
+    }
     m_srcId = dataHeader.getLLId();                                                 // Source Radio Address
 
     return true;

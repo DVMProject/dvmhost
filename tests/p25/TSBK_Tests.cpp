@@ -440,6 +440,76 @@ TEST_CASE("TSBK", "[p25][tsbk]") {
         CHECK(decoded->getSrcId() == 9990001U);
     }
 
+    SECTION("Alternate_MBT_Group_Affiliation_Request_Known_Bytes_Motorola") {
+        // data block octets 0 - 7 of an extended Group Affiliation Request captured off the air
+        //  from a subscriber unit affiliating talkgroup 848 ($0350); header octets 8 and 9 were
+        //  not captured, the values used here are synthetic
+        const uint8_t captured[] = { 0x68U, 0x03U, 0x50U, 0xD2U, 0xCBU, 0x55U, 0x40U, 0x00U };
+        data::DataHeader header;
+        header.setFormat(PDUFormatType::AMBT);
+        header.setSAP(PDUSAP::TRUNK_CTRL);
+        header.setMFId(MFG_MOT);
+        header.setOutbound(false);
+        header.setLLId(9990001U);
+        header.setBlocksToFollow(1U);
+        header.setAMBTOpcode(TSBKO::IOSP_GRP_AFF);
+        header.setAMBTField8(0x00U);
+        header.setAMBTField9(0x01U);
+
+        uint8_t raw[P25_PDU_UNCONFIRMED_LENGTH_BYTES] = { 0U };
+        ::memcpy(raw, captured, sizeof(captured));
+
+        data::DataBlock blocks[1U];
+        blocks[0U].setFormat(header);
+        blocks[0U].setData(raw);
+
+        std::unique_ptr<AMBT> decoded = TSBKFactory::createAMBT(header, blocks);
+        REQUIRE(decoded != nullptr);
+        CHECK(decoded->getLCO() == TSBKO::IOSP_GRP_AFF);
+        CHECK(decoded->getSysId() == 0x001U);
+        CHECK(decoded->getDstId() == 848U);
+        CHECK(decoded->getSrcId() == 9990001U);
+    }
+
+    SECTION("Alternate_MBT_Group_Affiliation_Request_Field_Boundaries") {
+        // TIA-102.AABC-E, Figure 6.1.9-2: WACN/system precede Group ID;
+        // the emergency bit follows it. Use independent bytes, not encodeMBT().
+        const uint16_t groups[] = { 0U, 1U, 0x00FFU, 0x0100U, 500U, 0x1234U, 0xFFFFU };
+        const uint16_t systems[] = { 0U, 1U, 0x0ABCU, 0x0FFFU };
+        for (uint16_t system : systems) {
+            for (uint16_t group : groups) {
+                CAPTURE(system, group);
+                data::DataHeader header;
+                header.setFormat(PDUFormatType::AMBT);
+                header.setSAP(PDUSAP::TRUNK_CTRL);
+                header.setMFId(MFG_STANDARD);
+                header.setOutbound(false);
+                header.setLLId(0x654321U);
+                header.setBlocksToFollow(1U);
+                header.setAMBTOpcode(TSBKO::IOSP_GRP_AFF);
+                header.setAMBTField8(0x12U);
+                header.setAMBTField9(0x34U);
+
+                uint8_t raw[P25_PDU_UNCONFIRMED_LENGTH_BYTES] = { 0U };
+                raw[0U] = 0x50U | ((system >> 8) & 0x0FU);
+                raw[1U] = system & 0xFFU;
+                raw[2U] = (group >> 8) & 0xFFU;
+                raw[3U] = group & 0xFFU;
+                raw[4U] = 0x80U; // Emergency bit; not part of Group ID.
+
+                data::DataBlock blocks[1U];
+                blocks[0U].setFormat(header);
+                blocks[0U].setData(raw);
+                std::unique_ptr<AMBT> decoded = TSBKFactory::createAMBT(header, blocks);
+                REQUIRE(decoded != nullptr);
+                CHECK(decoded->getNetId() == 0x12345U);
+                CHECK(decoded->getSysId() == system);
+                CHECK(decoded->getDstId() == group);
+                CHECK(decoded->getSrcId() == 0x654321U);
+            }
+        }
+    }
+
     SECTION("RawTSBK_Encode_Decode_NoTrellis") {
         g_logDisplayLevel = 1U;
 
