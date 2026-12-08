@@ -185,7 +185,9 @@ bool RadioAliasLookup::load()
                 alias = parsed[1];
             }
 
-            m_table[id] = alias;
+            // Keep the first file entry for each RID.
+            if (!m_table.emplace(id, alias).second)
+                continue;
 
             if (m_verbose) {
                 LogInfoEx(LOG_HOST, "Radio NAME: %s RID: %u", alias.c_str(), id);

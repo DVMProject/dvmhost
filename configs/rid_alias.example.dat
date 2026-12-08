@@ -2,6 +2,7 @@
 # Digital Voice Modem - Radio Alias List
 #
 # This file sets the radio aliases. This file should always end with an empty line!
+# If a RID appears more than once, the first entry is used; later duplicates are ignored.
 #
 #   * RID               [REQUIRED] - Unique Radio ID.
 #   * ALIAS             [REQUIRED] - Textual string representing an alias for this radio ID entry.
