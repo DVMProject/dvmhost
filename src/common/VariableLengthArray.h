@@ -67,8 +67,7 @@ typedef std::unique_ptr<short[]> ShortArray;
  */
 #define DECLARE_UINT8_ARRAY(name, len)                                      \
     UInt8Array __##name##__UInt8Array = std::make_unique<uint8_t[]>(len);   \
-    uint8_t* name = __##name##__UInt8Array.get();                           \
-    ::memset(name, 0x00U, len);
+    uint8_t* name = __##name##__UInt8Array.get();
 
 /**
  * @brief Declares a unique char array/buffer.
@@ -80,8 +79,7 @@ typedef std::unique_ptr<short[]> ShortArray;
  */
 #define DECLARE_CHAR_ARRAY(name, len)                                       \
     CharArray __##name##__CharArray = std::make_unique<char[]>(len);        \
-    char* name = __##name##__CharArray.get();                               \
-    ::memset(name, 0, len);
+    char* name = __##name##__CharArray.get();
 
 /**
  * @brief Declares a unique short array/buffer.
@@ -93,8 +91,7 @@ typedef std::unique_ptr<short[]> ShortArray;
  */
 #define DECLARE_SHORT_ARRAY(name, len)                                      \
     ShortArray __##name##__ShortArray = std::make_unique<short[]>(len);     \
-    short* name = __##name##__ShortArray.get();                             \
-    ::memset(name, 0, len);
+    short* name = __##name##__ShortArray.get();
 
 /** @} */
 
