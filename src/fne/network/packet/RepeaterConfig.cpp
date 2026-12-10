@@ -123,6 +123,8 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                                     modeStr += "NXDN ";
                                 if (connection->analog())
                                     modeStr += "ANALOG ";
+                                modeStr.erase(modeStr.find_last_of(" "));
+
                                 LogInfoEx(LOG_MASTER, "PEER %u >> Reported Modes [%s]", peerId, modeStr.c_str());
                             }
                         } else {
