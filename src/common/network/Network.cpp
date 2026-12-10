@@ -706,6 +706,14 @@ bool Network::writeConfig()
     channel["siteId"].set<uint8_t>(m_metadata->siteId);                             // Site ID
     config["channel"].set<json::object>(channel);
 
+    // mode data
+    json::object modes = json::object();
+    modes["dmr"].set<bool>(m_dmrEnabled);                                           // DMR Mode
+    modes["p25"].set<bool>(m_p25Enabled);                                           // P25 Mode
+    modes["nxdn"].set<bool>(m_nxdnEnabled);                                         // NXDN Mode
+    modes["analog"].set<bool>(m_analogEnabled);                                     // Analog Mode
+    config["modes"].set<json::object>(modes);
+
     // RCON
     json::object rcon = json::object();
     rcon["password"].set<std::string>(m_metadata->restApiPassword);                 // REST API Password

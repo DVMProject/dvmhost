@@ -182,7 +182,20 @@ bool PeerNetwork::writeConfig()
     channel["chBandwidthKhz"].set<float>(m_metadata->chBandwidthKhz);               // Ch. Bandwidth (khz)
     channel["channelId"].set<uint8_t>(m_metadata->channelId);                       // Channel ID
     channel["channelNo"].set<uint32_t>(m_metadata->channelNo);                      // Channel No
+    channel["dmrNetId"].set<uint16_t>(m_metadata->dmrNetId);                        // DMR Network ID
+    channel["netId"].set<uint32_t>(m_metadata->netId);                              // Network ID
+    channel["sysId"].set<uint32_t>(m_metadata->sysId);                              // System ID
+    channel["rfssId"].set<uint8_t>(m_metadata->rfssId);                             // RFSS ID
+    channel["siteId"].set<uint8_t>(m_metadata->siteId);                             // Site ID
     config["channel"].set<json::object>(channel);
+
+    // mode data
+    json::object modes = json::object();
+    modes["dmr"].set<bool>(m_dmrEnabled);                                           // DMR Mode
+    modes["p25"].set<bool>(m_p25Enabled);                                           // P25 Mode
+    modes["nxdn"].set<bool>(m_nxdnEnabled);                                         // NXDN Mode
+    modes["analog"].set<bool>(m_analogEnabled);                                     // Analog Mode
+    config["modes"].set<json::object>(modes);
 
     // RCON
     json::object rcon = json::object();

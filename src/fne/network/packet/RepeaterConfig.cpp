@@ -100,6 +100,18 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                             LogInfoEx(LOG_MASTER, "PEER %u >> Software Version [%s]", peerId, software.c_str());
                         }
 
+                        if (peerConfig["modes"].is<json::object>()) {
+                            json::object modes = peerConfig["modes"].get<json::object>();
+                            if (modes["dmr"].is<bool>())
+                                connection->dmr(modes["dmr"].getDefault<bool>(true));
+                            if (modes["p25"].is<bool>())
+                                connection->p25(modes["p25"].getDefault<bool>(true));
+                            if (modes["nxdn"].is<bool>())
+                                connection->nxdn(modes["nxdn"].getDefault<bool>(true));
+                            if (modes["analog"].is<bool>())
+                                connection->analog(modes["analog"].getDefault<bool>(true));
+                        }
+
                         uint16_t dmrNetId = 1U;
                         uint32_t netId = p25::defines::WACN_STD_DEFAULT;
                         uint32_t sysId = 1U;

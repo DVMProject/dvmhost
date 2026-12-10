@@ -4,7 +4,7 @@
  * GPLv2 Open Source. Use is subject to license terms.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- *  Copyright (C) 2025 Bryan Biedenkapp, N2PLL
+ *  Copyright (C) 2025-2026 Bryan Biedenkapp, N2PLL
  *
  */
 /**
@@ -55,6 +55,11 @@ namespace network
             RTPStreamMultiplex(),
             m_id(0U),
             m_masterId(0U),
+            m_identity("* UNK *"),
+            m_dmr(true),
+            m_p25(true),
+            m_nxdn(true),
+            m_analog(true),
             m_ccPeerId(0U),
             m_socketStorage(),
             m_sockStorageLen(0U),
@@ -93,6 +98,11 @@ namespace network
             RTPStreamMultiplex(),
             m_id(id),
             m_masterId(0U),
+            m_identity("* UNK *"),
+            m_dmr(true),
+            m_p25(true),
+            m_nxdn(true),
+            m_analog(true),
             m_ccPeerId(0U),
             m_socketStorage(socketStorage),
             m_sockStorageLen(sockStorageLen),
@@ -214,6 +224,23 @@ namespace network
          * @brief Peer Identity.
          */
         DECLARE_PROPERTY_PLAIN(std::string, identity);
+
+        /**
+         * @brief DMR mode enabled flag.
+         */
+        DECLARE_PROPERTY_PLAIN(bool, dmr);
+        /**
+         * @brief P25 mode enabled flag.
+         */
+        DECLARE_PROPERTY_PLAIN(bool, p25);
+        /**
+         * @brief NXDN mode enabled flag.
+         */
+        DECLARE_PROPERTY_PLAIN(bool, nxdn);
+        /**
+         * @brief Analog mode enabled flag.
+         */
+        DECLARE_PROPERTY_PLAIN(bool, analog);
 
         /**
          * @brief Control Channel Peer ID.
