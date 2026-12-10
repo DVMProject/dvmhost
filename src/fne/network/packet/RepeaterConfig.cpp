@@ -125,6 +125,8 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                                     modeStr += "ANALOG ";
                                 LogInfoEx(LOG_MASTER, "PEER %u >> Reported Modes [%s]", peerId, modeStr.c_str());
                             }
+                        } else {
+                            LogWarning(LOG_MASTER, "PEER %u >> No Modes Reported, All assumed enabled", peerId);
                         }
 
                         uint16_t dmrNetId = 1U;
