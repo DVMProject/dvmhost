@@ -566,9 +566,9 @@ bool Socket::write(BufferQueue* buffers, ssize_t* lenWritten) noexcept
     }
 
     int sent = 0, msgs = 0;
-    struct sockaddr_storage* addresses[MAX_BUFFER_COUNT] = { nullptr };
-    struct mmsghdr headers[MAX_BUFFER_COUNT] = { 0 };
-    struct iovec chunks[MAX_BUFFER_COUNT] = { 0 };
+    struct sockaddr_storage* addresses[MAX_BUFFER_COUNT];
+    struct mmsghdr headers[MAX_BUFFER_COUNT];
+    struct iovec chunks[MAX_BUFFER_COUNT];
 
     // create mmsghdrs from input buffers and send them at once
     for (size_t i = 0U; i < currentQueueSize; ++i) {
@@ -669,6 +669,8 @@ bool Socket::write(BufferQueue* buffers, ssize_t* lenWritten) noexcept
         }
 
         int msgIdx = msgs;
+
+        headers[msgIdx] = {};
 
         addresses[msgIdx] = new sockaddr_storage;
         ::memcpy(addresses[msgIdx], &address, sizeof(sockaddr_storage));

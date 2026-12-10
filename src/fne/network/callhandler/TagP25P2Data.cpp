@@ -587,6 +587,8 @@ bool TagP25P2Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peer
         if (m_network->peerCount() > 0U) {
             uint32_t i = 0U;
             udp::BufferQueue queue = udp::BufferQueue();
+            UInt8Array outboundPeerBufferStorage(new uint8_t[len]);
+            uint8_t* outboundPeerBuffer = outboundPeerBufferStorage.get();
 
             for (const auto& peer : m_network->peersSnapshot()) {
                 if (peer.second == nullptr)
@@ -639,7 +641,6 @@ bool TagP25P2Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peer
                         m_network->m_frameQueue->flushQueue(&queue);
                     }
 
-                    DECLARE_UINT8_ARRAY(outboundPeerBuffer, len);
                     ::memcpy(outboundPeerBuffer, buffer, len);
 
                     // perform TGID route rewrites if configured
@@ -675,6 +676,9 @@ bool TagP25P2Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peer
 
         // repeat traffic to master nodes we have connected to as a peer
         if (m_network->m_host->m_peerNetworks.size() > 0U && !tg.config().parrot()) {
+            UInt8Array outboundPeerBufferStorage(new uint8_t[len]);
+            uint8_t* outboundPeerBuffer = outboundPeerBufferStorage.get();
+
             for (auto peer : m_network->m_host->m_peerNetworks) {
                 uint32_t dstPeerId = peer.second->getPeerId();
 
@@ -696,7 +700,6 @@ bool TagP25P2Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peer
                         continue;
                     }
 
-                    DECLARE_UINT8_ARRAY(outboundPeerBuffer, len);
                     ::memcpy(outboundPeerBuffer, buffer, len);
 
                     // perform TGID route rewrites if configured
