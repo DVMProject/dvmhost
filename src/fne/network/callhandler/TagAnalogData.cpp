@@ -409,6 +409,12 @@ bool TagAnalogData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
                         continue;
                     }
 
+                    // test if the peer enables analog mode
+                    if (peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
+                        if (!peer.second->analog())
+                            continue; // skip non-analog peers
+                    }
+
                     // is this peer ignored?
                     if (!isPeerPermitted(peer.first, analogData, streamId)) {
                         continue;

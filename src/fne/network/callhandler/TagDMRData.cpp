@@ -646,12 +646,18 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     continue;
                 if (peerId != peer.first) {
                     TrafficNetwork::PeerConnectionPtr conn = peer.second;
-                    if (extendedFuncResponse && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_CONSOLE) {
+                    if (ssrc == peer.first) {
+                        // skip the peer if it is the source peer
                         continue;
                     }
 
-                    if (ssrc == peer.first) {
-                        // skip the peer if it is the source peer
+                    // test if the peer enables dmr mode
+                    if (peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
+                        if (!peer.second->dmr())
+                            continue; // skip non-dmr peers
+                    }
+
+                    if (extendedFuncResponse && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_CONSOLE) {
                         continue;
                     }
 

@@ -598,6 +598,12 @@ bool TagP25P2Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peer
                         continue;
                     }
 
+                    // test if the peer enables p25 mode
+                    if (peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
+                        if (!peer.second->p25())
+                            continue; // skip non-p25 peers
+                    }
+
                     if (m_network->m_privateCallRoutingEnabled) {
                         // is this peer an upstream neighbor peer?
                         bool neighbor = false;

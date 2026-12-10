@@ -781,12 +781,18 @@ bool TagP25Data::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     continue;
                 if (peerId != peer.first) {
                     TrafficNetwork::PeerConnectionPtr conn = peer.second;
-                    if (extendedFuncResponse && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_CONSOLE) {
+                    if (ssrc == peer.first) {
+                        // skip the peer if it is the source peer
                         continue;
                     }
 
-                    if (ssrc == peer.first) {
-                        // skip the peer if it is the source peer
+                    // test if the peer enables p25 mode
+                    if (peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
+                        if (!peer.second->p25())
+                            continue; // skip non-p25 peers
+                    }
+
+                    if (extendedFuncResponse && conn->peerClass() != PEER_CONN_CLASS_NEIGHBOR && conn->peerClass() != PEER_CONN_CLASS_CONSOLE) {
                         continue;
                     }
 

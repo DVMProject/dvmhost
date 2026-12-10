@@ -644,6 +644,12 @@ bool TagNXDNData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerI
                         continue;
                     }
 
+                    // test if the peer enables nxdn mode
+                    if (peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
+                        if (!peer.second->nxdn())
+                            continue; // skip non-nxdn peers
+                    }
+
                     if (m_network->m_privateCallRoutingEnabled) {
                         // is this peer an upstream neighbor peer?
                         bool neighbor = false;
