@@ -12,7 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
-#include <filesystem>
+#include <cstdio>
 #include <fstream>
 #include <string>
 
@@ -28,8 +28,8 @@ namespace {
     class AliasTestFile {
     public:
         /** @brief Creates a uniquely named temporary file path. */
-        AliasTestFile() : path(std::filesystem::temp_directory_path() /
-            ("dvm-alias-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".dat"))
+        AliasTestFile() : path("/tmp/dvm-alias-test-" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".dat")
         {
             /* stub */
         }
@@ -37,8 +37,7 @@ namespace {
         /** @brief Removes the test file, including after an assertion fails. */
         ~AliasTestFile()
         {
-            std::error_code error;
-            std::filesystem::remove(path, error);
+            std::remove(path.c_str());
         }
 
         /**
@@ -54,7 +53,7 @@ namespace {
             REQUIRE_FALSE(file.fail());
         }
 
-        std::filesystem::path path; //!< Temporary alias file path.
+        std::string path; //!< Temporary alias file path.
     };
 }
 
@@ -62,7 +61,7 @@ TEST_CASE("Radio alias files keep the first entry for duplicate RIDs", "[lookups
 {
     AliasTestFile file;
     file.write("#1001,Comment,\n\n1001\n1001,First,\n1002,Unique,\n1001,Second,\n1001,Third,\n");
-    lookups::RadioAliasLookup lookup(file.path.string(), 0U);
+    lookups::RadioAliasLookup lookup(file.path, 0U);
 
     REQUIRE(lookup.read());
     CHECK(lookup.find(1001U) == "First");
@@ -74,7 +73,7 @@ TEST_CASE("Radio alias reload uses the first entry in the new file", "[lookups][
 {
     AliasTestFile file;
     file.write("1001,Original,\n1002,Removed,\n");
-    lookups::RadioAliasLookup lookup(file.path.string(), 0U);
+    lookups::RadioAliasLookup lookup(file.path, 0U);
     REQUIRE(lookup.read());
 
     file.write("1001,New first,\n1001,New second,\n1003,Added,\n");
@@ -89,7 +88,7 @@ TEST_CASE("Radio alias runtime updates still replace existing entries", "[lookup
 {
     AliasTestFile file;
     file.write("1001,File alias,\n");
-    lookups::RadioAliasLookup lookup(file.path.string(), 0U);
+    lookups::RadioAliasLookup lookup(file.path, 0U);
     REQUIRE(lookup.read());
 
     lookup.addEntry(1001U, "Live alias");
