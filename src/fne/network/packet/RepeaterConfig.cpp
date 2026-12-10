@@ -110,6 +110,21 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
                                 connection->nxdn(modes["nxdn"].getDefault<bool>(true));
                             if (modes["analog"].is<bool>())
                                 connection->analog(modes["analog"].getDefault<bool>(true));
+
+                            if (connection->dmr() && connection->p25() && connection->nxdn() && connection->analog()) {
+                                LogInfoEx(LOG_MASTER, "PEER %u >> Reported Modes [ALL]", peerId);
+                            } else {
+                                std::string modeStr = "";
+                                if (connection->dmr())
+                                    modeStr += "DMR ";
+                                if (connection->p25())
+                                    modeStr += "P25 ";
+                                if (connection->nxdn())
+                                    modeStr += "NXDN ";
+                                if (connection->analog())
+                                    modeStr += "ANALOG ";
+                                LogInfoEx(LOG_MASTER, "PEER %u >> Reported Modes [%s]", peerId, modeStr.c_str());
+                            }
                         }
 
                         uint16_t dmrNetId = 1U;
