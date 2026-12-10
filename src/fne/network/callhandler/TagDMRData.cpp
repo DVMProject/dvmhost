@@ -652,7 +652,7 @@ bool TagDMRData::processFrame(const uint8_t* data, uint32_t len, uint32_t peerId
                     }
 
                     // test if the peer enables dmr mode
-                    if (peer.second->peerClass() != PEER_CONN_CLASS_NEIGHBOR && peer.second->peerClass() != PEER_CONN_CLASS_SYSVIEW) {
+                    if (peer.second->peerClass() == PEER_CONN_CLASS_STANDARD) {
                         if (!peer.second->dmr())
                             continue; // skip non-dmr peers
                     }
