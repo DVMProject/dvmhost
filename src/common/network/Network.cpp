@@ -54,6 +54,12 @@ Network::Network(const std::string& address, uint16_t port, uint16_t localPort, 
     m_tgAdmissionPkt(true, "Talkgroup RID Admission"),
     m_tgAdmissionStreamId(0U),
     m_radioAliasSyncPkt(true, "Radio Alias Sync"),
+    m_provisioningPkt(true, "Peer Provisioning"),
+    m_provisioningRequest(),
+    m_provisioningStreamId(0U),
+    m_provisioningRemainingMs(0U),
+    m_provisioningAddress(),
+    m_provisioningResponseCallback(nullptr),
     m_salt(nullptr),
     m_kmfPresharedKey(nullptr),
     m_initRetry(true),
@@ -287,7 +293,20 @@ void Network::setKMFPresharedKey(const uint8_t* presharedKey)
 
 void Network::clock(uint32_t ms)
 {
-    if (m_status == NET_STAT_WAITING_CONNECT) {
+    // update the provisioning timer if there is a pending provisioning request
+    if (hasPendingProvisioning()) {
+        if (ms >= m_provisioningRemainingMs) {
+            completeProvisioning(provisioning::Bundle(), "Provisioning request timed out");
+
+            if (m_status != NET_STAT_RUNNING || !m_enabled)
+                return;
+        }
+        else {
+            m_provisioningRemainingMs -= ms;
+        }
+    }
+
+    if (m_status == NET_STAT_WAITING_CONNECT && !hasPendingProvisioning()) {
         m_retryTimer.clock(ms);
         if (m_retryTimer.isRunning() && m_retryTimer.hasExpired()) {
             if (m_enabled) {
@@ -364,7 +383,9 @@ void Network::clock(uint32_t ms)
     // read message
     UInt8Array buffer = m_frameQueue->read(length, address, addrLen, &rtpHeader, &fneHeader);
     if (length > 0) {
-        if (!udp::Socket::match(m_addr, address)) {
+        const bool provisioningPacket = fneHeader.getFunction() == NET_FUNC::PROVISION;
+        if ((provisioningPacket && (!hasPendingProvisioning() || !udp::Socket::match(m_provisioningAddress, address))) ||
+            (!provisioningPacket && !udp::Socket::match(m_addr, address))) {
             LogError(LOG_NET, "Packet received from an invalid source");
             return;
         }
@@ -387,7 +408,12 @@ void Network::clock(uint32_t ms)
             LogWarning(LOG_NET, "BUGBUG: strange RTP packet with no stream ID?");
         }
 
-        m_pktSeq = rtpHeader.getSequence();
+        // before registration, this socket is only servicing an explicit provisioning transaction
+        if (m_status == NET_STAT_WAITING_CONNECT && !provisioningPacket)
+            return;
+
+        if (!provisioningPacket)
+            m_pktSeq = rtpHeader.getSequence();
 
         static const std::unordered_map<uint8_t, PacketHandlerFunc> handlers = {
             { NET_FUNC::PROTOCOL, &Network::PacketHandler::protocol },
@@ -395,6 +421,7 @@ void Network::clock(uint32_t ms)
             { NET_FUNC::MASTER, &Network::PacketHandler::master },
 
             { NET_FUNC::RADIO_ALIAS_SYNC, &Network::PacketHandler::radioAliasSync },
+            { NET_FUNC::PROVISION, &Network::PacketHandler::provision },
 
             { NET_FUNC::INCALL_CTRL, &Network::PacketHandler::inCallControl },
 
@@ -412,7 +439,7 @@ void Network::clock(uint32_t ms)
         // dispatch to the appropriate handler based on the function opcode
         auto it = handlers.find(fneHeader.getFunction());
         if (it != handlers.end()) {
-            if (it->second(this, peerId, streamId, now, fneHeader, rtpHeader, buffer.get(), length)) {
+            if (it->second(this, peerId, streamId, now, fneHeader, rtpHeader, buffer.get(), length) && !provisioningPacket) {
                 return;
             }
         }
@@ -422,6 +449,10 @@ void Network::clock(uint32_t ms)
                 buffer.get(), length, fneHeader.getStreamId(), fneHeader, rtpHeader);
         }
     }
+
+    // provisioning fragments must not starve an established session's heartbeat timers
+    if (m_status == NET_STAT_WAITING_CONNECT || !m_enabled)
+        return;
 
     m_retryTimer.clock(ms);
     if (m_retryTimer.isRunning() && m_retryTimer.hasExpired()) {
@@ -466,6 +497,9 @@ bool Network::open()
 {
     if (!m_enabled)
         return false;
+
+    cancelProvisioning();
+
     if (m_debug)
         LogInfoEx(LOG_NET, "PEER %u opening network", m_peerId);
 
@@ -514,6 +548,8 @@ bool Network::open()
 
 void Network::close()
 {
+    cancelProvisioning();
+
     if (m_debug)
         LogInfoEx(LOG_NET, "PEER %u closing Network", m_peerId);
 
@@ -547,6 +583,9 @@ void Network::close()
 
 void Network::enable(bool enabled)
 {
+    if (!enabled)
+        cancelProvisioning();
+
     m_enabled = enabled;
 }
 

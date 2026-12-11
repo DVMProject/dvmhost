@@ -21,6 +21,7 @@
 #include "common/network/RTPHeader.h"
 #include "common/network/RTPFNEHeader.h"
 #include "common/network/PacketBuffer.h"
+#include "common/network/Provisioning.h"
 #include "common/lookups/RadioAliasLookup.h"
 #include "common/lookups/RadioIdLookup.h"
 #include "common/lookups/TalkgroupRulesLookup.h"
@@ -29,6 +30,7 @@
 #include <string>
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <unordered_map>
 
 namespace network
@@ -203,6 +205,13 @@ namespace network
         using KEKKeyResponseCallback = std::function<void(uint32_t rsi, p25::kmm::KeyItem ki, uint8_t algId, uint8_t keyLength)>;
 
         /**
+         * @brief Completion callback for a provisioning transaction, invoked by clock().
+         * @param bundle Authenticated response when error is empty; otherwise unused. Valid only during the callback.
+         * @param error Empty for an authenticated response (inspect its status), or a local failure reason.
+         */
+        using ProvisioningResponseCallback = std::function<void(const provisioning::Bundle& bundle, const std::string& error)>;
+
+        /**
          * @brief Initializes a new instance of the Network class.
          * @param address Network Hostname/IP address to connect to.
          * @param port Network port number.
@@ -261,6 +270,33 @@ namespace network
          * @return True when the authenticated network session is running; otherwise false.
          */
         bool hasGrantAuthority() const;
+
+        /**
+         * @brief Send one authenticated provisioning request to the master's metadata port.
+         *  Call after enable(true) and open(), before login or while running. Drive receipt and timeout
+         *  with clock() on the same thread. Pre-login registration pauses while the request is pending.
+         * @param type Executable type requesting configuration.
+         * @param revision Complete usable cached revision, or zero for all assets.
+         * @param timeoutMs Total transaction timeout in milliseconds, from 1 through 120000.
+         * @return True after a request was sent; false for invalid state, an overlapping request, or send failure.
+         */
+        bool writeProvisioningRequest(provisioning::PeerType type, uint32_t revision = 0U, uint32_t timeoutMs = 30000U);
+        /**
+         * @brief Cancel pending reassembly without invoking the completion callback.
+         * Also called by close(), open(), and enable(false). Use on the network's clock thread.
+         */
+        void cancelProvisioning();
+        /**
+         * @brief Determine whether a provisioning response is still outstanding.
+         * @return True while an explicitly requested transaction is pending.
+         */
+        bool hasPendingProvisioning() const { return m_provisioningStreamId != 0U; }
+        /**
+         * @brief Install the provisioning completion callback.
+         * The callback may start a new request; transaction state is cleared before invocation.
+         * @param callback Response/error callback, or empty to disable notification. Use on the network's clock thread.
+         */
+        void setProvisioningResponseCallback(ProvisioningResponseCallback&& callback) { m_provisioningResponseCallback = std::move(callback); }
 
         /**
          * @brief Resets the DMR ring buffer for the given slot.
@@ -490,6 +526,13 @@ namespace network
 
         PacketBuffer m_radioAliasSyncPkt;
 
+        PacketBuffer m_provisioningPkt;
+        provisioning::Request m_provisioningRequest;
+        uint32_t m_provisioningStreamId;
+        uint32_t m_provisioningRemainingMs;
+        sockaddr_storage m_provisioningAddress;
+        ProvisioningResponseCallback m_provisioningResponseCallback;
+
         uint8_t* m_salt;
 
         uint8_t* m_kmfPresharedKey;
@@ -629,6 +672,21 @@ namespace network
          */
         class PacketHandler {
         public:
+            /**
+             * @brief Reassemble and authenticate a provisioning response from the selected metadata endpoint.
+             * @param network Owning network instance; non-owning for this callback.
+             * @param peerId Frame destination identity.
+             * @param streamId Transaction stream identifier.
+             * @param now Current Unix time in milliseconds.
+             * @param fneHeader FNE routing header.
+             * @param rtpHeader RTP framing header.
+             * @param[in] buffer Fragment bytes valid for this callback.
+             * @param length Available fragment bytes.
+             * @return True if the provisioning opcode was consumed.
+             */
+            static bool provision(Network* network, uint32_t peerId, uint32_t streamId, uint64_t now,
+                const frame::RTPFNEHeader& fneHeader, const frame::RTPHeader& rtpHeader, const uint8_t* buffer, int length);
+
             /**
              * @brief Handles NET_FUNC::PROTOCOL packets.
              * @param network Instance of the TrafficNetwork class.
@@ -921,6 +979,14 @@ namespace network
          * @returns bool True, if stay-alive ping was sent, otherwise false.
          */
         bool writePing();
+
+    private:
+        /**
+         * @brief Clear transaction state before notifying its owner of completion or failure.
+         * @param bundle Authenticated response on success; unused for errors.
+         * @param error Empty for a valid response, or a local failure reason without payload contents.
+         */
+        void completeProvisioning(const provisioning::Bundle& bundle, const std::string& error);
     };
 } // namespace network
 

@@ -26,6 +26,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <utility>
 
 using namespace network;
 using namespace network::frame;
@@ -947,5 +948,318 @@ TEST_CASE("Disabled open does not consume the initial connection", "[network][lo
     REQUIRE(network.open());
 
     REQUIRE(network.readyToAttempt());
+    network.close();
+}
+
+TEST_CASE("Network sends and receives explicit provisioning transactions", "[network][provisioning][socket]")
+{
+    const uint32_t peerId = 4242U;
+    const uint16_t masterPort = reserveLoopbackPort();
+    REQUIRE(masterPort > 0U);
+    REQUIRE(masterPort < 65535U);
+    const uint16_t localPort = reserveLoopbackPort();
+    REQUIRE(localPort != 0U);
+    Socket traffic("127.0.0.1", masterPort);
+    Socket metadata("127.0.0.1", static_cast<uint16_t>(masterPort + 1U));
+    REQUIRE(traffic.open(AF_INET));
+    REQUIRE(metadata.open(AF_INET));
+    FrameQueue trafficQueue(&traffic, 9999U, false);
+    FrameQueue metadataQueue(&metadata, 9999U, false);
+    sockaddr_storage destination {};
+    uint32_t destinationLength = 0U;
+    REQUIRE(Socket::lookup("127.0.0.1", localPort, destination, destinationLength) == 0);
+    TestableNetwork network("127.0.0.1", masterPort, localPort, peerId, "provision-password",
+        true, false, true, true, true, true, true, true, true, true, false, false);
+    REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST));
+    network.enable(true);
+    REQUIRE(network.open());
+
+    uint32_t callbacks = 0U;
+    provisioning::Bundle received;
+    std::string failure;
+    network.setProvisioningResponseCallback([&](const provisioning::Bundle& bundle, const std::string& error) {
+        REQUIRE_FALSE(network.hasPendingProvisioning());
+        ++callbacks;
+        received = bundle;
+        failure = error;
+    });
+
+    const auto begin = [&](uint32_t revision, uint32_t timeoutMs) {
+        REQUIRE(network.writeProvisioningRequest(provisioning::PeerType::HOST, revision, timeoutMs));
+        REQUIRE(network.hasPendingProvisioning());
+        std::string payload;
+        RTPHeader rtp;
+        RTPFNEHeader fne;
+        REQUIRE(waitForFrameMessage(metadataQueue, payload, rtp, fne));
+        REQUIRE(fne.getFunction() == NET_FUNC::PROVISION);
+        REQUIRE(fne.getSubFunction() == NET_SUBFUNC::NOP);
+        REQUIRE(fne.getPeerId() == peerId);
+        REQUIRE(fne.getStreamId() != 0U);
+        provisioning::Request request;
+        REQUIRE(provisioning::Provisioning::decodeRequest(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(),
+            "provision-password", static_cast<uint32_t>(std::time(nullptr)), request));
+        REQUIRE(request.peerId == peerId);
+        REQUIRE(request.revision == revision);
+        return std::make_pair(request, fne.getStreamId());
+    };
+    const auto responseFragments = [&](const provisioning::Bundle& bundle, const provisioning::Request& request, bool tamper) {
+        std::vector<uint8_t> wire;
+        REQUIRE(provisioning::Provisioning::encodeBundle(bundle, request.nonce, "provision-password", wire));
+        if (tamper)
+            wire.back() ^= 1U;
+        PacketBuffer packets(true, "Network provisioning test");
+        REQUIRE(packets.encode(wire.data(), wire.size()));
+        std::vector<std::vector<uint8_t>> fragments;
+        // Deliberately deliver legacy block zero last to exercise real reassembly.
+        for (size_t i = packets.fragments.size(); i > 0U; --i) {
+            auto fragment = packets.fragments.find(static_cast<uint16_t>(i - 1U));
+            REQUIRE(fragment != packets.fragments.end());
+            fragments.emplace_back(fragment->second->data, fragment->second->data + FRAG_SIZE);
+        }
+        return fragments;
+    };
+    const auto send = [&](const std::vector<std::vector<uint8_t>>& fragments, uint32_t streamId, FrameQueue& sender) {
+        for (const auto& fragment : fragments) {
+            REQUIRE(sendLoopbackFrame(sender, destination, destinationLength, fragment,
+                { NET_FUNC::PROVISION, NET_SUBFUNC::NOP }, streamId, peerId, 9999U, RTP_END_OF_CALL_SEQ));
+            network.clock(1U);
+        }
+    };
+    const auto pump = [&]() {
+        for (uint32_t i = 0U; i < 50U && callbacks == 0U; ++i) {
+            network.clock(1U);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1U));
+        }
+    };
+
+    provisioning::Bundle bundle;
+    bundle.peerId = peerId;
+    bundle.revision = 7U;
+    bundle.configuration = "system:\n    identity: managed\nnetwork:\n    remoteProvision: true\n    updateLookups: true\n";
+    bundle.identifierTable = "0,851000000,6.25,-45,12.5\n";
+    for (uint32_t i = 0U; i < 200U; ++i)
+        bundle.configuration += "# unique comment " + std::to_string(i * 7919U) + "\n";
+
+    SECTION("full response before registration and duplicate completion")
+    {
+        const auto transaction = begin(0U, 1000U);
+        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::PATCH));
+        const auto fragments = responseFragments(bundle, transaction.first, false);
+        REQUIRE(fragments.size() > 1U);
+        send({ fragments.front() }, transaction.second, metadataQueue);
+        REQUIRE(callbacks == 0U);
+        send(fragments, transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE(failure.empty());
+        REQUIRE(received.configuration == bundle.configuration);
+        REQUIRE(received.identifierTable == bundle.identifierTable);
+        REQUIRE(network.getStatusForTest() == NET_STAT_WAITING_CONNECT);
+        send(fragments, transaction.second, metadataQueue);
+        REQUIRE(callbacks == 1U);
+    }
+    SECTION("pre-login provisioning suppresses the normal handshake")
+    {
+        begin(0U, 30000U);
+        network.clock(11000U);
+        REQUIRE(network.hasPendingProvisioning());
+        REQUIRE(network.getStatusForTest() == NET_STAT_WAITING_CONNECT);
+        int length = 0;
+        sockaddr_storage source {};
+        uint32_t sourceLength = 0U;
+        REQUIRE(trafficQueue.read(length, source, sourceLength) == nullptr);
+        REQUIRE(sendLoopbackFrame(trafficQueue, destination, destinationLength, std::vector<uint8_t>(10U, 0U),
+            { NET_FUNC::ACK, NET_SUBFUNC::NOP }, 1U, peerId, 9999U, RTP_END_OF_CALL_SEQ));
+        network.clock(1U);
+        REQUIRE(network.getStatusForTest() == NET_STAT_WAITING_CONNECT);
+        REQUIRE(callbacks == 0U);
+    }
+    SECTION("invalid options never start a transaction")
+    {
+        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST, 0U, 0U));
+        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST, 0U, 120001U));
+        REQUIRE_FALSE(network.writeProvisioningRequest(static_cast<provisioning::PeerType>(0U)));
+        network.setStatusForTest(NET_STAT_WAITING_LOGIN);
+        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST));
+        REQUIRE_FALSE(network.hasPendingProvisioning());
+        REQUIRE(callbacks == 0U);
+    }
+    SECTION("existing transport encryption also protects provisioning")
+    {
+        std::array<uint8_t, 32U> key {};
+        key.fill(0x37U);
+        network.setPresharedKey(key.data());
+        metadata.setPresharedKey(key.data());
+        const auto transaction = begin(0U, 1000U);
+        send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE(failure.empty());
+        REQUIRE(received.identifierTable == bundle.identifierTable);
+    }
+    SECTION("authenticated status responses")
+    {
+        for (auto status : { provisioning::Status::UNCHANGED, provisioning::Status::UNASSIGNED,
+                 provisioning::Status::INCOMPATIBLE, provisioning::Status::UNAVAILABLE }) {
+            const auto transaction = begin(7U, 1000U);
+            bundle.status = status;
+            bundle.configuration.clear();
+            bundle.identifierTable.clear();
+            callbacks = 0U;
+            send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
+            pump();
+            REQUIRE(callbacks == 1U);
+            REQUIRE(failure.empty());
+            REQUIRE(received.status == status);
+        }
+    }
+    SECTION("metadata source and transaction stream are enforced")
+    {
+        const auto transaction = begin(0U, 1000U);
+        const auto fragments = responseFragments(bundle, transaction.first, false);
+        send(fragments, transaction.second, trafficQueue);
+        REQUIRE(callbacks == 0U);
+        send(fragments, transaction.second ^ 0x80000000U, metadataQueue);
+        REQUIRE(callbacks == 0U);
+        REQUIRE(network.hasPendingProvisioning());
+        send(fragments, transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE(failure.empty());
+    }
+    SECTION("invalid authentication is rejected")
+    {
+        const auto transaction = begin(0U, 1000U);
+        send(responseFragments(bundle, transaction.first, true), transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE_FALSE(failure.empty());
+        REQUIRE_FALSE(network.hasPendingProvisioning());
+    }
+    SECTION("nonce identity type and revision are checked")
+    {
+        const auto transaction = begin(7U, 1000U);
+        auto request = transaction.first;
+        SECTION("wrong nonce")
+        {
+            request.nonce[0U] ^= 1U;
+        }
+        SECTION("wrong payload peer")
+        {
+            bundle.peerId += 1U;
+        }
+        SECTION("wrong executable")
+        {
+            bundle.type = provisioning::PeerType::PATCH;
+        }
+        SECTION("wrong unchanged revision")
+        {
+            bundle.status = provisioning::Status::UNCHANGED;
+            bundle.revision = 8U;
+            bundle.configuration.clear();
+            bundle.identifierTable.clear();
+        }
+        send(responseFragments(bundle, request, false), transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE_FALSE(failure.empty());
+    }
+    SECTION("managed asset validation precedes callback success")
+    {
+        const auto transaction = begin(0U, 1000U);
+        bundle.configuration += "    password: forbidden\n";
+        send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE_FALSE(failure.empty());
+    }
+    SECTION("short fragments fail without indexing")
+    {
+        const auto transaction = begin(0U, 1000U);
+        send({ std::vector<uint8_t>(1U, 0U) }, transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE_FALSE(failure.empty());
+    }
+    SECTION("timeout releases partial state and allows a fresh request")
+    {
+        const auto transaction = begin(0U, 10U);
+        auto fragments = responseFragments(bundle, transaction.first, false);
+        send({ fragments.front() }, transaction.second, metadataQueue);
+        REQUIRE(callbacks == 0U);
+        network.clock(10U);
+        REQUIRE(callbacks == 1U);
+        REQUIRE_FALSE(failure.empty());
+        REQUIRE_FALSE(network.hasPendingProvisioning());
+        const auto next = begin(0U, 1000U);
+        REQUIRE(next.first.nonce != transaction.first.nonce);
+        REQUIRE(next.second != transaction.second);
+        callbacks = 0U;
+        send(fragments, transaction.second, metadataQueue);
+        REQUIRE(callbacks == 0U);
+        send(responseFragments(bundle, next.first, false), next.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE(failure.empty());
+    }
+    SECTION("close reopen and disable cancel without callbacks")
+    {
+        begin(0U, 1000U);
+        SECTION("close")
+        {
+            network.close();
+        }
+        SECTION("reopen")
+        {
+            REQUIRE(network.open());
+        }
+        SECTION("disable")
+        {
+            network.enable(false);
+        }
+        REQUIRE_FALSE(network.hasPendingProvisioning());
+        REQUIRE(callbacks == 0U);
+    }
+    SECTION("callback may start the next request")
+    {
+        const auto transaction = begin(0U, 1000U);
+        bool nextSent = false;
+        network.setProvisioningResponseCallback([&](const provisioning::Bundle&, const std::string& error) {
+            ++callbacks;
+            REQUIRE(error.empty());
+            nextSent = network.writeProvisioningRequest(provisioning::PeerType::HOST, 7U);
+        });
+        send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE(nextSent);
+        REQUIRE(network.hasPendingProvisioning());
+    }
+    SECTION("running connection keeps its socket and clocks heartbeat timers")
+    {
+        completeHandshake(network, trafficQueue, trafficQueue, destination, destinationLength, peerId);
+        REQUIRE(network.getStatusForTest() == NET_STAT_RUNNING);
+        const auto transaction = begin(0U, 1000U);
+        network.retryClock(network.retrySeconds() * 1000U);
+        bool expectFailure = false;
+        SECTION("fragment receipt")
+        {
+            send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
+            pump();
+        }
+        SECTION("provisioning timeout")
+        {
+            expectFailure = true;
+            network.clock(1000U);
+        }
+        REQUIRE(callbacks == 1U);
+        REQUIRE(failure.empty() == !expectFailure);
+        REQUIRE(network.getStatusForTest() == NET_STAT_RUNNING);
+        std::string ping;
+        RTPHeader rtp;
+        RTPFNEHeader fne;
+        REQUIRE(waitForFrameMessage(trafficQueue, ping, rtp, fne));
+        REQUIRE(fne.getFunction() == NET_FUNC::PING);
+    }
     network.close();
 }

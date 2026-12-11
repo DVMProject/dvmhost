@@ -1301,3 +1301,12 @@ bool FNETestHooks::enqueueOrderedFrame(TrafficNetwork& network, ParrotProtocol p
 
     return false;
 }
+
+/* Configures the provisioning server without starting normal peer registration. */
+void FNETestHooks::configureProvisioning(MetadataNetwork& metadata, TrafficNetwork& traffic,
+    lookups::PeerListLookup& peers, const std::string& directory, uint16_t port)
+{
+    metadata.m_provisioningStore = ProvisioningStore(directory, true);
+    metadata.m_port = port;
+    traffic.m_peerListLookup = &peers;
+}

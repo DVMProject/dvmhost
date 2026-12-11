@@ -21,6 +21,7 @@
 #include "common/network/PacketBuffer.h"
 #include "common/ThreadPool.h"
 #include "fne/network/TrafficNetwork.h"
+#include "fne/network/ProvisioningStore.h"
 
 #include <memory>
 #include <mutex>
@@ -158,6 +159,8 @@ namespace network
         PacketBufferMap m_peerPatchStatusPkt;
         PacketBufferMap m_peerTreeListPkt;
 
+        ProvisioningStore m_provisioningStore;
+
         ThreadPool m_threadPool;
 
         // passive health telemetry -- these counters are intentionally lock-free so
@@ -254,6 +257,17 @@ namespace network
              * @param streamId Stream ID of the packet.
              */
             static void subscriberOperation(TrafficNetwork* network, MetadataNetwork* mdNetwork, NetPacketRequest* req, uint32_t peerId, uint32_t ssrc, uint32_t streamId);
+
+            /**
+             * @brief Handles NET_FUNC::PROVISION packets.
+             * @param network Parent traffic network; non-owning.
+             * @param mdNetwork Metadata transport and publication repository; non-owning.
+             * @param req Complete request and source endpoint; valid for this callback.
+             * @param peerId Frame peer identity, checked against the authenticated payload.
+             * @param ssrc Request sender SSRC.
+             * @param streamId Transaction stream identifier echoed in the response.
+             */
+            static void provision(TrafficNetwork* network, MetadataNetwork* mdNetwork, NetPacketRequest* req, uint32_t peerId, uint32_t ssrc, uint32_t streamId);
 
             /**
              * @brief Handles NET_FUNC::KEYS_INVENTORY packets.

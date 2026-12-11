@@ -143,6 +143,16 @@ master:
         #   Recommended: 40000 us (40ms) for terrestrial, 80000 us (80ms) for satellite.
         defaultMaxWait: 40000
 
+    #
+    # Remote peer provisioning
+    #
+    provisioning:
+        # Flag indicating whether peers may request their managed configuration.
+        enable: false
+        # Existing private directory containing managed peer configurations.
+        #   A dot uses the FNE working directory.
+        filePath: .
+
     # Flag indicating whether or not denied traffic will be logged.
     #   (This is useful for debugging talkgroup rules and other ACL issues, but can be very noisy on a busy system.)
     logDenials: false

@@ -74,6 +74,7 @@ namespace network
 
             SUBSCRIBER_OP = 0x84U,                  //!< Subscriber Operation Query Function
             RADIO_ALIAS_SYNC = 0x85U,               //!< Radio Alias List Sync
+            PROVISION = 0x86U,                      //!< One-shot Peer Configuration Provisioning
 
             KEYS_INVENTORY = 0x8EU,                 //!< Encryption Key Container Inventory
             KEYS_UPDATE = 0x8FU,                    //!< Encryption Key Container Update

@@ -646,6 +646,7 @@ The DVM protocol uses a two-level opcode system for message routing and handling
 | 0x81 | KEY_KEK_RSP | Encryption key LLA/UKEK response |
 | 0x84 | SUBSCRIBER_OP | Subscriber operation query/control |
 | 0x85 | RADIO_ALIAS_SYNC | Radio alias synchronization |
+| 0x86 | PROVISION | One-shot peer configuration provisioning; see [contract](REMOTE_PROVISIONING.md) |
 | 0x8E | KEYS_INVENTORY | Encryption key inventory transfer |
 | 0x8F | KEYS_UPDATE | Encryption key container update |
 | 0x90 | TRANSFER | Activity/diagnostic/status transfer |

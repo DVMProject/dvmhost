@@ -32,6 +32,17 @@
 class FNETestHooks {
 public:
     /**
+     * @brief Select an isolated provisioning repository, peer ACL, and metadata port for integration tests.
+     * @param metadata Metadata server to configure before opening.
+     * @param traffic Traffic server whose peer ACL is used; non-owning.
+     * @param peers Peer ACL kept alive until the server has stopped; non-owning.
+     * @param directory Existing test repository.
+     * @param port Local metadata UDP port.
+     */
+    static void configureProvisioning(network::MetadataNetwork& metadata, network::TrafficNetwork& traffic,
+        lookups::PeerListLookup& peers, const std::string& directory, uint16_t port);
+
+    /**
      * @brief Protocol handled by an FNE traffic call handler.
      */
     enum class ParrotProtocol {

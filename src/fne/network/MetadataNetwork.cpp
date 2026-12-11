@@ -36,6 +36,8 @@ MetadataNetwork::MetadataNetwork(HostFNE* host, TrafficNetwork* trafficNetwork, 
     m_status(NET_STAT_INVALID),
     m_peerReplicaActPkt(),
     m_peerTreeListPkt(),
+    m_provisioningStore(host->m_conf["master"]["provisioning"]["filePath"].as<std::string>("."),
+        host->m_conf["master"]["provisioning"]["enable"].as<bool>(false)),
     m_threadPool(workerCnt, "meta"),
     m_healthDataPlaneEpoch(0U),
     m_healthLastDataPlaneTick(0U),
@@ -297,8 +299,9 @@ void MetadataNetwork::taskNetworkRx(NetPacketRequest* req)
                 { NET_FUNC::KEYS_INVENTORY, &MetadataNetwork::PacketHandler::keysInventory },
                 { NET_FUNC::KEYS_UPDATE, &MetadataNetwork::PacketHandler::keysUpdate },
 
-                { NET_FUNC::RADIO_ALIAS_SYNC, &MetadataNetwork::PacketHandler::radioAliasSync },
                 { NET_FUNC::SUBSCRIBER_OP, &MetadataNetwork::PacketHandler::subscriberOperation },
+                { NET_FUNC::RADIO_ALIAS_SYNC, &MetadataNetwork::PacketHandler::radioAliasSync },
+                { NET_FUNC::PROVISION, &MetadataNetwork::PacketHandler::provision },
 
                 { NET_FUNC::REPL, &MetadataNetwork::PacketHandler::replication },
                 { NET_FUNC::NET_TREE, &MetadataNetwork::PacketHandler::networkTree }
