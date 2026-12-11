@@ -103,13 +103,20 @@ UInt8Array FrameQueue::read(int& messageLength, sockaddr_storage& address, uint3
             *rtpHeader = _rtpHeader;
         }
 
+        // FNE header and declared payload must fit the received datagram before copying
+        const int headerLength = RTP_HEADER_LENGTH_BYTES + RTP_EXTENSION_HEADER_LENGTH_BYTES + RTP_FNE_HEADER_LENGTH_BYTES;
+        if (length < headerLength) {
+            LogError(LOG_NET, "FrameQueue::read(), truncated FNE header");
+            return nullptr;
+        }
+
         // decode FNE RTP header
         if (!_fneHeader.decode(buffer + RTP_HEADER_LENGTH_BYTES)) {
             LogError(LOG_NET, "FrameQueue::read(), invalid RTP packet received from network");
             return nullptr;
         }
 
-        if (_fneHeader.getMessageLength() == 0U) {
+        if (_fneHeader.getMessageLength() == 0U || _fneHeader.getMessageLength() > static_cast<uint32_t>(length - headerLength)) {
             LogError(LOG_NET, "FrameQueue::read(), invalid FNE packet length received from network");
             return nullptr;
         }
