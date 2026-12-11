@@ -1268,6 +1268,27 @@ bool Voice::processNetwork(uint8_t* data, uint32_t len, lc::LC& control, data::L
     switch (duid) {
         case DUID::LDU1:
             {
+                // preserve the buffered first LDU1 before the new packet overwrites it
+                // a missing first LDU2 must not prevent the call from starting
+                if (m_p25->m_netState == RS_NET_IDLE && m_gotNetLDU1 && m_netLastDUID == DUID::LDU1) {
+                    m_p25->m_modem->clearP25Frame();
+                    m_p25->m_txQueue.clear();
+                    resetRF();
+                    writeNet_LDU1();
+                    if (m_p25->m_netState == RS_NET_IDLE)
+                        return false;
+                }
+
+                // conceal the previous superframe before replacing its link control
+                // and encryption sync with the newly received LDU1
+                if (m_p25->m_netState != RS_NET_IDLE && m_netLastDUID == DUID::LDU1) {
+                    LogWarning(LOG_NET, P25_LDU2_STR " audio, missed LDU2 for superframe, filling in lost audio");
+                    resetWithNullAudio(m_netLDU2, m_netLC.getAlgId() != P25DEF::ALGO_UNENCRYPT);
+                    writeNet_LDU2();
+                } else {
+                    checkNet_LDU2();
+                }
+
                 m_dfsiLC = dfsi::LC(control, lsd);
 
                 uint8_t missing = network::BaseNetwork::reconstructLDUVectors(data, len, &m_dfsiLC, DUID::LDU1, m_netLDU1);
@@ -1306,15 +1327,6 @@ bool Voice::processNetwork(uint8_t* data, uint32_t len, lc::LC& control, data::L
 
                 if (m_p25->m_dedicatedControl && !m_p25->m_voiceOnControl) {
                     return true;
-                }
-
-                // see if we've somehow missed the previous LDU2, and if we have insert null audio
-                if (m_netLastDUID == DUID::LDU1) {
-                    LogWarning(LOG_NET, P25_LDU2_STR " audio, missed LDU2 for superframe, filling in lost audio");
-                    resetWithNullAudio(m_netLDU2, m_netLC.getAlgId() != P25DEF::ALGO_UNENCRYPT);
-                    writeNet_LDU2();
-                } else {
-                    checkNet_LDU2();
                 }
 
                 if (m_p25->m_netState != RS_NET_IDLE) {

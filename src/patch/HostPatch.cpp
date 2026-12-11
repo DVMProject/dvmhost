@@ -83,6 +83,9 @@ HostPatch::HostPatch(const std::string& confFile) :
     m_callDropTime(1000U, 0U, 1000U),
     m_netState(RS_NET_IDLE),
     m_netLC(),
+    m_p25LastLC(),
+    m_p25LastDUID(P25DEF::DUID::TDU),
+    m_mmdvmLastDUID(P25DEF::DUID::TDU),
     m_gotNetLDU1(false),
     m_netLDU1(nullptr),
     m_gotNetLDU2(false),
@@ -1110,6 +1113,9 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
         return;
     }
 
+    if (length < 24U)
+        return;
+
     bool grantDemand = (buffer[14U] & network::NET_CTRL_GRANT_DEMAND) == network::NET_CTRL_GRANT_DEMAND;
     bool grantDenial = (buffer[14U] & network::NET_CTRL_GRANT_DENIAL) == network::NET_CTRL_GRANT_DENIAL;
     bool unitToUnit = (buffer[14U] & network::NET_CTRL_U2U) == network::NET_CTRL_U2U;
@@ -1123,26 +1129,15 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
         return;
     }
 
-    // process raw P25 data bytes
-    UInt8Array data;
-    uint8_t frameLength = buffer[23U];
-    if (duid == DUID::PDU) {
-        frameLength = length;
-        data = std::unique_ptr<uint8_t[]>(new uint8_t[length]);
-        ::memset(data.get(), 0x00U, length);
-        ::memcpy(data.get(), buffer, length);
-    }
-    else {
-        if (frameLength <= 24) {
-            data = std::unique_ptr<uint8_t[]>(new uint8_t[frameLength]);
-            ::memset(data.get(), 0x00U, frameLength);
-        }
-        else {
-            data = std::unique_ptr<uint8_t[]>(new uint8_t[frameLength]);
-            ::memset(data.get(), 0x00U, frameLength);
-            ::memcpy(data.get(), buffer + 24U, frameLength);
-        }
-    }
+    // validate the payload before loss filling can emit any frames.
+    uint32_t frameLength = std::min<uint32_t>(buffer[23U], length);
+    frameLength = frameLength > 24U ? frameLength - 24U : 0U;
+    if ((duid == DUID::LDU1 || duid == DUID::LDU2) && frameLength < 91U)
+        return;
+
+    UInt8Array data = std::make_unique<uint8_t[]>(frameLength);
+    if (frameLength > 0U)
+        ::memcpy(data.get(), buffer + 24U, frameLength);
 
     // handle LDU, TDU or TSDU frame
     uint8_t lco = buffer[4U];
@@ -1153,7 +1148,7 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
     uint8_t lsd1 = buffer[20U];
     uint8_t lsd2 = buffer[21U];
 
-    FrameType::E frameType = (FrameType::E)buffer[180U];
+    FrameType::E frameType = length >= (184U + MI_LENGTH_BYTES) ? (FrameType::E)buffer[180U] : FrameType::DATA_UNIT;
 
     lc::LC control;
     data::LowSpeedData lsd;
@@ -1224,10 +1219,10 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
         // is this a new call stream?
         uint16_t callKID = 0U;
         if (m_network->getP25StreamId() != m_rxStreamId && ((duid != DUID::TDU) && (duid != DUID::TDULC))) {
+            m_p25LastDUID = DUID::TDU;
             m_callInProgress = true;
 
             // if this is the beginning of a call and we have a valid HDU frame, extract the algo ID
-            uint8_t frameType = buffer[180U];
             if (frameType == FrameType::HDU_VALID) {
                 m_callAlgoId = buffer[181U];
                 callKID = GET_UINT16(buffer, 182U);
@@ -1401,6 +1396,10 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
             }
         }
 
+        if ((duid == DUID::LDU1 || duid == DUID::LDU2) && duid == m_p25LastDUID) {
+            fillP25LDU(duid == DUID::LDU1 ? DUID::LDU2 : DUID::LDU1, reverseCall, skipCrypto, lsd);
+        }
+
         m_rxStreamId = m_network->getP25StreamId();
         m_callDropTime.start();
 
@@ -1524,6 +1523,10 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
                 } else {
                     m_network->writeP25LDU1(control, lsd, netLDU, frameType);
                 }
+
+                m_p25LastDUID = DUID::LDU1;
+                m_p25LastLC = control;
+                m_p25LastLC.setEncrypted(control.getEncrypted());
             }
             break;
         case DUID::LDU2:
@@ -1697,6 +1700,10 @@ void HostPatch::processP25Network(uint8_t* buffer, uint32_t length)
                 } else {
                     m_network->writeP25LDU2(control, lsd, netLDU);
                 }
+
+                m_p25LastDUID = DUID::LDU2;
+                m_p25LastLC = control;
+                m_p25LastLC.setEncrypted(control.getEncrypted());
             }
             break;
 
@@ -1734,6 +1741,8 @@ void HostPatch::resetDMRCall(uint32_t srcId, uint8_t slotNo)
 
     m_callInProgress = false;
     m_rxStartTime = 0U;
+    m_p25LastDUID = P25DEF::DUID::TDU;
+    m_mmdvmLastDUID = P25DEF::DUID::TDU;
     m_rxStreamId = 0U;
 
     m_callDropTime.stop();
@@ -1753,11 +1762,15 @@ void HostPatch::resetP25Call(uint32_t srcId)
         LogWarning(LOG_HOST, "P25, resetP25Call(), callDstId is zero, cannot send TDU");
 
         m_rxStartTime = 0U;
+        m_p25LastDUID = P25DEF::DUID::TDU;
+        m_mmdvmLastDUID = P25DEF::DUID::TDU;
         m_rxStreamId = 0U;
 
         m_callInProgress = false;
         m_callAlgoId = ALGO_UNENCRYPT;
         m_rxStartTime = 0U;
+        m_p25LastDUID = P25DEF::DUID::TDU;
+        m_mmdvmLastDUID = P25DEF::DUID::TDU;
         m_rxStreamId = 0U;
 
         m_p25SrcCrypto->clearMI();
@@ -1799,11 +1812,15 @@ void HostPatch::resetP25Call(uint32_t srcId)
     }
 
     m_rxStartTime = 0U;
+    m_p25LastDUID = P25DEF::DUID::TDU;
+    m_mmdvmLastDUID = P25DEF::DUID::TDU;
     m_rxStreamId = 0U;
 
     m_callInProgress = false;
     m_callAlgoId = ALGO_UNENCRYPT;
     m_rxStartTime = 0U;
+    m_p25LastDUID = P25DEF::DUID::TDU;
+    m_mmdvmLastDUID = P25DEF::DUID::TDU;
     m_rxStreamId = 0U;
 
     m_callDstId = 0U;
@@ -1818,9 +1835,73 @@ void HostPatch::resetP25Call(uint32_t srcId)
     m_network->resetP25();
 }
 
+/* Fills a whole missing LDU before forwarding the next received packet. */
+
+void HostPatch::fillP25LDU(P25DEF::DUID::E duid, bool reverseCall, bool skipCrypto,
+    const p25::data::LowSpeedData& lsd)
+{
+    using namespace p25;
+    using namespace p25::defines;
+    lc::LC control = m_p25LastLC;
+    control.setEncrypted(m_p25LastLC.getEncrypted());
+    uint8_t missingLDU[9U * 25U];
+    resetWithNullAudio(missingLDU, skipCrypto && control.getAlgId() != ALGO_UNENCRYPT);
+    if (!skipCrypto)
+        cryptP25AudioFrame(missingLDU, reverseCall, duid == DUID::LDU1 ? 1U : 2U, true);
+
+    if (duid == DUID::LDU2) {
+        // a lost LDU2 also loses next-superframe encryption sync
+        if (m_tekSrcEnable) {
+            m_p25SrcCrypto->generateNextMI();
+            m_p25SrcCrypto->generateKeystream();
+        }
+
+        if (m_tekDstEnable) {
+            m_p25DstCrypto->generateNextMI();
+            m_p25DstCrypto->generateKeystream();
+        }
+
+        if (control.getAlgId() != ALGO_UNENCRYPT) {
+            uint8_t mi[MI_LENGTH_BYTES];
+            control.getMI(mi);
+
+            if (!skipCrypto) {
+                (reverseCall ? m_p25SrcCrypto : m_p25DstCrypto)->getMI(mi);
+            } else {
+                p25::crypto::P25Crypto nextSync;
+                nextSync.setMI(mi);
+                nextSync.generateNextMI();
+                nextSync.getMI(mi);
+            }
+
+            control.setMI(mi);
+        }
+    }
+
+    LogWarning(LOG_NET, "P25, missed LDU%u, filling in lost audio, dstId = %u", duid == DUID::LDU1 ? 1U : 2U, control.getDstId());
+    if (m_mmdvmP25Reflector) {
+        m_netLC = control;
+        if (duid == DUID::LDU1) {
+            ::memcpy(m_netLDU1, missingLDU, sizeof(missingLDU));
+            writeNet_LDU1(false);
+        } else {
+            ::memcpy(m_netLDU2, missingLDU, sizeof(missingLDU));
+            writeNet_LDU2(false);
+        }
+    } else if (duid == DUID::LDU1) {
+        m_network->writeP25LDU1(control, lsd, missingLDU, FrameType::DATA_UNIT);
+    } else {
+        m_network->writeP25LDU2(control, lsd, missingLDU);
+    }
+
+    m_p25LastLC = control;
+    m_p25LastLC.setEncrypted(control.getEncrypted());
+    m_p25LastDUID = duid;
+}
+
 /* Helper to cross encrypt P25 network traffic audio frames. */
 
-void HostPatch::cryptP25AudioFrame(uint8_t* ldu, bool reverseEncrypt, uint8_t p25N)
+void HostPatch::cryptP25AudioFrame(uint8_t* ldu, bool reverseEncrypt, uint8_t p25N, bool silence)
 {
     assert(ldu != nullptr);
     using namespace p25;
@@ -1919,6 +2000,9 @@ void HostPatch::cryptP25AudioFrame(uint8_t* ldu, bool reverseEncrypt, uint8_t p2
                 }
             }
         }
+
+        if (silence)
+            ::memcpy(imbe, NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
 
         // Utils::dump(1U, "P25, HostPatch::cryptP25AudioFrame(), Decrypted IMBE", imbe, RAW_IMBE_LENGTH_BYTES);
 
@@ -2333,10 +2417,12 @@ void* HostPatch::threadMMDVMProcess(void* arg)
                 }
 
                 patch->m_rxStartTime = 0U;
+                patch->m_mmdvmLastDUID = DUID::TDU;
                 patch->m_rxStreamId = 0U;
 
                 patch->m_callInProgress = false;
                 patch->m_rxStartTime = 0U;
+                patch->m_mmdvmLastDUID = DUID::TDU;
                 patch->m_rxStreamId = 0U;
             }
 
@@ -2409,6 +2495,14 @@ void* HostPatch::threadMMDVMProcess(void* arg)
                         ::memcpy(patch->m_netLDU1 + 175U, buffer, 17U);
                         break;
                     case DFSIFrameType::LDU1_VOICE9:
+                        if (patch->m_mmdvmLastDUID == DUID::LDU1) {
+                            uint8_t missingLDU[9U * 25U];
+                            patch->resetWithNullAudio(missingLDU, false);
+                            p25::data::LowSpeedData missingLSD;
+                            patch->m_network->writeP25LDU2(patch->m_netLC, missingLSD, missingLDU);
+                        }
+
+                        patch->m_mmdvmLastDUID = DUID::LDU1;
                         ::memcpy(patch->m_netLDU1 + 200U, buffer, 16U);
                         patch->checkNet_LDU2();
 
@@ -2445,6 +2539,14 @@ void* HostPatch::threadMMDVMProcess(void* arg)
                         ::memcpy(patch->m_netLDU2 + 175U, buffer, 17U);
                         break;
                     case DFSIFrameType::LDU2_VOICE18:
+                        if (patch->m_mmdvmLastDUID == DUID::LDU2) {
+                            uint8_t missingLDU[9U * 25U];
+                            patch->resetWithNullAudio(missingLDU, false);
+                            p25::data::LowSpeedData missingLSD;
+                            patch->m_network->writeP25LDU1(patch->m_netLC, missingLSD, missingLDU, FrameType::DATA_UNIT);
+                        }
+
+                        patch->m_mmdvmLastDUID = DUID::LDU2;
                         ::memcpy(patch->m_netLDU2 + 200U, buffer, 16U);
                         patch->checkNet_LDU1();
                         

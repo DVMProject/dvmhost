@@ -241,6 +241,7 @@ HostBridge::HostBridge(const std::string& confFile) :
     m_dmrSeqNo(0U),
     m_dmrN(0U),
     m_rxP25LC(),
+    m_rxP25LastDUID(P25DEF::DUID::TDU),
     m_netLDU1(nullptr),
     m_netLDU2(nullptr),
     m_p25SeqNo(0U),
@@ -683,6 +684,7 @@ int HostBridge::run()
                     m_rxDMRLC = dmr::lc::LC();
                     m_rxDMRPILC = dmr::lc::PrivacyLC();
                     m_rxP25LC = p25::lc::LC();
+                    m_rxP25LastDUID = P25DEF::DUID::TDU;
                     m_rxNXDNLC = nxdn::lc::RTCH();
                     m_rxStartTime = 0U;
                     m_rxStreamId = 0U;

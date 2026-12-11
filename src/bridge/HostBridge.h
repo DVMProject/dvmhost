@@ -258,6 +258,7 @@ private:
     */
 
     p25::lc::LC m_rxP25LC;
+    P25DEF::DUID::E m_rxP25LastDUID; // last accepted network LDU; TDU before voice.
     uint8_t* m_netLDU1;
     uint8_t* m_netLDU2;
     uint32_t m_p25SeqNo;
@@ -643,9 +644,10 @@ private:
      * @param ldu 
      * @param srcId 
      * @param dstId 
-     * @param p25N 
+     * @param p25N LDU number, 1 or 2.
+     * @param silence Emit silence while advancing the missing LDU audio interval.
      */
-    void decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstId, uint8_t p25N);
+    void decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstId, uint8_t p25N, bool silence = false);
     /**
      * @brief Helper to encode P25 network traffic audio frames.
      * @param pcm 

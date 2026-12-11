@@ -145,6 +145,7 @@ void HostBridge::processP25Network(uint8_t* buffer, uint32_t length)
         // is this a new call stream?
         uint16_t callKID = 0U;
         if (m_network->getP25StreamId() != m_rxStreamId && ((duid != DUID::TDU) && (duid != DUID::TDULC)) && !m_callInProgress) {
+            m_rxP25LastDUID = DUID::TDU;
             m_callInProgress = true;
             m_callAlgoId = ALGO_UNENCRYPT;
 
@@ -203,6 +204,7 @@ void HostBridge::processP25Network(uint8_t* buffer, uint32_t length)
                 LogInfoEx(LOG_HOST, "P25, call end, srcId = %u, dstId = %u, dur = %us", srcId, dstId, diff / 1000U);
             }
 
+            m_rxP25LastDUID = DUID::TDU;
             m_rxP25LC = lc::LC();
             m_rxStartTime = 0U;
             m_rxStreamId = 0U;
@@ -256,6 +258,21 @@ void HostBridge::processP25Network(uint8_t* buffer, uint32_t length)
             m_ignoreCall = true;
             m_network->resetP25();
             return;
+        }
+
+        if ((duid == DUID::LDU1 || duid == DUID::LDU2) && m_network->getP25StreamId() == m_rxStreamId && duid == m_rxP25LastDUID) {
+            const uint8_t missingN = duid == DUID::LDU1 ? 2U : 1U;
+            uint8_t missingLDU[9U * 25U];
+
+            resetWithNullAudio(missingLDU, false);
+
+            LogWarning(LOG_NET, "P25, missed LDU%u, filling in lost audio", missingN);
+
+            decodeP25AudioFrame(missingLDU, srcId, dstId, missingN, true);
+            if (missingN == 2U && m_callAlgoId != ALGO_UNENCRYPT) {
+                m_p25Crypto->generateNextMI();
+                m_p25Crypto->generateKeystream();
+            }
         }
 
         int count = 0;
@@ -314,13 +331,16 @@ void HostBridge::processP25Network(uint8_t* buffer, uint32_t length)
             break;
         }
 
+        if (duid == DUID::LDU1 || duid == DUID::LDU2)
+            m_rxP25LastDUID = duid;
+
         m_rxStreamId = m_network->getP25StreamId();
     }
 }
 
 /* Helper to decode P25 network traffic audio frames. */
 
-void HostBridge::decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstId, uint8_t p25N)
+void HostBridge::decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstId, uint8_t p25N, bool silence)
 {
     assert(ldu != nullptr);
     using namespace p25;
@@ -389,6 +409,9 @@ void HostBridge::decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstI
 
         // Utils::dump(1U, "HostBridge::decodeP25AudioFrame(), Decrypted IMBE", imbe, RAW_IMBE_LENGTH_BYTES);
 
+        if (silence)
+            ::memcpy(imbe, NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
+
         short samples[AUDIO_SAMPLES_LENGTH];
         int errs = 0;
 #if defined(_WIN32)
@@ -401,6 +424,9 @@ void HostBridge::decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstI
 #if defined(_WIN32)
         }
 #endif // defined(_WIN32)
+
+        if (silence)
+            ::memset(samples, 0x00U, sizeof(samples));
 
         if (m_debug)
             LogDebug(LOG_HOST, "P25, LDU (Logical Link Data Unit), Frame, VC%u.%u, srcId = %u, dstId = %u, errs = %u", p25N, n, srcId, dstId, errs);

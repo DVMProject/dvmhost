@@ -88,6 +88,9 @@ private:
 
     RPT_NET_STATE m_netState;
     p25::lc::LC m_netLC;
+    p25::lc::LC m_p25LastLC;
+    P25DEF::DUID::E m_p25LastDUID;
+    P25DEF::DUID::E m_mmdvmLastDUID;
     bool m_gotNetLDU1;
     uint8_t* m_netLDU1;
     bool m_gotNetLDU2;
@@ -189,9 +192,18 @@ private:
      * @brief Helper to cross encrypt P25 network traffic audio frames.
      * @param ldu 
      * @param reverseEncrypt Flag indicating whether or not to reverse the encryption (i.e. use destination TEK vs source TEK).
-     * @param p25N 
+     * @param p25N LDU number, 1 or 2.
+     * @param silence Replace decrypted audio with null IMBE before re-encryption.
      */
-    void cryptP25AudioFrame(uint8_t* ldu, bool reverseEncrypt, uint8_t p25N);
+    void cryptP25AudioFrame(uint8_t* ldu, bool reverseEncrypt, uint8_t p25N, bool silence = false);
+    /**
+     * @brief Emits a missing LDU using retained outbound call identity and encryption state.
+     * @param duid Missing LDU type.
+     * @param reverseCall True for destination-to-source traffic.
+     * @param skipCrypto True when the incoming and outgoing TEKs match.
+     * @param lsd Low speed data retained for the call.
+     */
+    void fillP25LDU(p25::defines::DUID::E duid, bool reverseCall, bool skipCrypto, const p25::data::LowSpeedData& lsd);
 
     /**
      * @brief Helper to process a FNE KMM TEK response.
