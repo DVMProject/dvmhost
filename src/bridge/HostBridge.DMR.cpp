@@ -271,16 +271,12 @@ void HostBridge::decodeDMRAudioFrame(uint8_t* ambe, uint32_t srcId, uint32_t dst
 
         short samples[AUDIO_SAMPLES_LENGTH];
         int errs = 0;
-#if defined(_WIN32)
         if (m_useExternalVocoder) {
             ambeDecode(ambePartial, RAW_AMBE_LENGTH_BYTES, samples);
         }
         else {
-#endif // defined(_WIN32)
             m_decoder->decode(ambePartial, samples);
-#if defined(_WIN32)
         }
-#endif // defined(_WIN32)
 
         if (m_debug)
             LogInfoEx(LOG_HOST, DMR_DT_VOICE ", Frame, VC%u.%u, srcId = %u, dstId = %u, errs = %u", dmrN, n, srcId, dstId, errs);
@@ -472,16 +468,12 @@ void HostBridge::encodeDMRAudioFrame(uint8_t* pcm, uint32_t forcedSrcId, uint32_
     // encode PCM samples into AMBE codewords
     uint8_t ambe[RAW_AMBE_LENGTH_BYTES];
     ::memset(ambe, 0x00U, RAW_AMBE_LENGTH_BYTES);
-#if defined(_WIN32)
     if (m_useExternalVocoder) {
         ambeEncode(samples, AUDIO_SAMPLES_LENGTH, ambe);
     }
     else {
-#endif // defined(_WIN32)
         m_encoder->encode(samples, ambe);
-#if defined(_WIN32)
     }
-#endif // defined(_WIN32)
 
     // Utils::dump(1U, "HostBridge::encodeDMRAudioFrame(), Encoded AMBE", ambe, RAW_AMBE_LENGTH_BYTES);
 

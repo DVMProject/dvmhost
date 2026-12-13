@@ -371,6 +371,12 @@ private:
     void initializeAMBELib();
 #endif // defined(_WIN32)
     /**
+     * @brief Helper to determine whether the loaded external vocoder library provides the
+     *  initialization and voice functions for both encoding and decoding.
+     * @returns bool True if all required functions were resolved; otherwise, false.
+     */
+    bool hasExternalVocoderAPI() const;
+    /**
      * @brief Initialize the AMBE decoder.
      * @param[out] state Buffer containing the decoder state to initialize.
      * @param mode AMBE mode; FULL (0) or HALF (1).
@@ -655,6 +661,21 @@ private:
      * @param forcedDstId 
      */
     void encodeP25AudioFrame(uint8_t* pcm, uint32_t forcedSrcId = 0U, uint32_t forcedDstId = 0U);
+    /**
+     * @brief Helper to encrypt a transmitted P25 IMBE codeword with the loaded TEK.
+     *  The keystream advances by one IMBE frame per call, and after the last
+     *  frame of an LDU2 the next MI and keystream are generated. When no TEK is
+     *  loaded the codeword is left unchanged.
+     * @param[in,out] imbe Raw IMBE codeword (RAW_IMBE_LENGTH_BYTES) to encrypt in place.
+     * @param p25N Voice frame position within the LDU1/LDU2 superframe (0 - 17).
+     */
+    void cryptP25AudioFrame(uint8_t* imbe, uint8_t p25N);
+    /**
+     * @brief Helper to determine whether P25 encryption is configured but the TEK
+     *  has not yet been received from the network.
+     * @returns bool True if encrypted P25 transmission must be held; otherwise, false.
+     */
+    bool isP25TEKPending() const;
 
     // NXDN (HostBridge.NXDN.cpp)
     /**
