@@ -249,6 +249,8 @@ SPDX-License-Identifier: GPL-2.0-only
         </div>
     </div>
 
+    {% include "fragments/provisioning_wizard.html" %}
+
 </div>
 
 <script>
@@ -322,6 +324,20 @@ SPDX-License-Identifier: GPL-2.0-only
         return {
             system: 'system',
             showAdd: false,
+            showProvisioning: false,
+            provisioningStep: 1,
+            provisioningBusy: false,
+            showFnePassword: false,
+            showRpcPassword: false,
+            showRestPassword: false,
+            provisioningError: '',
+            provisioningReview: null,
+            provisioning: {},
+            availableProvisioningPeers: [],
+            voicePeerIds: [],
+            voicePeerPasswords: [],
+            showVoicePeerPasswords: [],
+            voiceChannelSettings: [],
             editPeer: null,
             confirmDelete: null,
             defaultPassword: '',
@@ -339,6 +355,346 @@ SPDX-License-Identifier: GPL-2.0-only
                     }
                 }
                 return out;
+            },
+            resetProvisioning(peer) {
+                const selectedPeer = peer || {};
+                this.provisioningStep = 1;
+                this.provisioningBusy = false;
+                this.provisioningError = '';
+                this.provisioningReview = null;
+                this.showFnePassword = false;
+                this.showRpcPassword = false;
+                this.showRestPassword = false;
+                this.voicePeerIds = [];
+                this.voicePeerPasswords = [];
+                this.showVoicePeerPasswords = [];
+                this.voiceChannelSettings = [];
+                this.provisioning = {
+                    configuration_type: 'single', single_template: 'enhanced', trunking_protocol: 'p25',
+                    peer_id: Number(selectedPeer.peerId || 100000),
+                    identity: selectedPeer.peerName || 'SITE001',
+                    fne_address: {{ (config.provisioning_fne_host or config.api_host) | tojson }}, fne_port: 62031,
+                    fne_password: selectedPeer.peerPassword || '',
+                    rpc_address: '127.0.0.1', rpc_base_port: 9890,
+                    rpc_password: this.generateSecurePassword(),
+                    rest_enabled: false, rest_address: '127.0.0.1', rest_base_port: 8080,
+                    rest_password: this.generateSecurePassword(),
+                    display_level: 1, file_level: 1, log_path: '.', activity_log_path: '.',
+                    log_root: 'DVM', use_syslog: true, disable_non_authoritative: false,
+                    update_lookups: true, save_lookups: false, allow_activity_transfer: true,
+                    allow_diagnostic_transfer: false, allow_status_transfer: true,
+                    radio_id_file: 'rid_acl.dat', radio_id_time: 0, radio_id_acl: false,
+                    talkgroup_id_file: 'talkgroup_rules.yml', talkgroup_id_time: 0, talkgroup_id_acl: false,
+                    dmr: false, p25: true, nxdn: false,
+                    dmr_ignore_affiliation_check: false, dmr_conv_net_grant_demand: false,
+                    p25_hide_remote_grant_log: true, p25_ignore_affiliation_check: false,
+                    p25_allow_rf_grant_tg_steering: false, p25_conv_net_grant_demand: false,
+                    nxdn_ignore_affiliation_check: false,
+                    dmr_color_code: {{ config.provisioning_dmr_color_code }}, dmr_net_id: {{ config.provisioning_dmr_net_id }},
+                    dmr_site_model: 'small', p25_nac: {{ ('%03X' % config.provisioning_p25_nac) | tojson }},
+                    p25_net_id: {{ ('%05X' % config.provisioning_p25_wacn) | tojson }},
+                    p25_sys_id: {{ ('%03X' % config.provisioning_p25_sys_id) | tojson }},
+                    rfss_id: 1, site_id: 1, nxdn_ran: {{ config.provisioning_nxdn_ran }}, nxdn_sys_id: 1, nxdn_site_id: 1,
+                    frequency_band: 'uhf', channel_id: 2, channel_no: 0,
+                    tx_frequency_mhz: 450.0, tx_frequency: 450000000, rx_frequency: 455000000,
+                    modem_type: 'uart', modem_port: '/dev/ttyUSB0', voice_channel_count: 1,
+                    modem_mode: 'air', rx_level: 50, tx_level: 50, dfsi_rtrt: true,
+                    dfsi_jitter: 200, dfsi_call_timeout: 200, dfsi_full_duplex: false,
+                    voice_channel_spacing: 12500,
+                    bridge_tx_mode: 'p25', source_id: 1, destination_id: 1, slot: 1,
+                    local_audio: true, udp_audio: false, udp_metadata: false,
+                    udp_send_address: '127.0.0.1', udp_send_port: 34001,
+                    udp_receive_address: '127.0.0.1', udp_receive_port: 32001,
+                    udp_rtp_frames: true, udp_use_ulaw: false, vox_sample_level: 80,
+                    drop_time_ms: 180, rts_ptt_enable: false, rts_ptt_port: '/dev/ttyUSB0',
+                    cts_cor_enable: false, cts_cor_port: '/dev/ttyUSB0',
+                    latitude: 0, longitude: 0, height: 1, power: 0, location: 'Anywhere',
+                    rf_talkgroup_hang: 10, mode_hang: 10, rf_mode_hang: 10, net_mode_hang: 10,
+                    cw_enabled: true, cw_interval: 10, cw_callsign: (selectedPeer.peerName || 'MYCALL').slice(0, 8),
+                    bridge_grant_demand: false, duplicate_to_analog: false, rx_audio_gain: 1.0,
+                    tx_audio_gain: 1.0, vocoder_decoder_gain: 3.0, vocoder_encoder_gain: 3.0,
+                    vocoder_auto_gain: false, detect_mdc1200: false, override_source_from_mdc: false,
+                    override_source_from_udp: false, reset_call_for_source_change: false,
+                    preamble_leader_tone: false, preamble_tone: 2175, preamble_length: 200,
+                    udp_ignore_rtp_timing: false, udp_continuous_sequence: false, udp_usrp: false,
+                    udp_frame_timing: false, rts_ptt_holdoff_ms: 250, cts_cor_invert: false,
+                    network_encrypted: false, preshared_key: '000102030405060708090A0B0C0D0E0F000102030405060708090A0B0C0D0E0F',
+                    kmf_preshared_key: '000102030405060708090A0B0C0D0E0F000102030405060708090A0B0C0D0E0F', packet_dump: false, trace: false, debug: false,
+                    tek_enabled: false, tek_algorithm: 'aes', tek_key_id: 1
+                };
+                this.availableProvisioningPeers = Array.from(document.querySelectorAll('[data-provisioning-peer]')).map(element => ({
+                    id: Number(element.dataset.peerId),
+                    name: element.dataset.peerName || `Peer ${element.dataset.peerId}`,
+                    password: element.dataset.peerPassword || ''
+                }));
+                this.syncVoicePeerSelections();
+            },
+            syncVoicePeerSelections() {
+                const count = Math.max(1, Number(this.provisioning.voice_channel_count || 1));
+                const candidates = this.availableProvisioningPeers.filter(peer => peer.id !== Number(this.provisioning.peer_id));
+                this.voicePeerIds = Array.from({length: count}, (_, index) =>
+                    Number(this.voicePeerIds[index] || (candidates[index] && candidates[index].id) || 0));
+                this.voicePeerPasswords = Array.from({length: count}, (_, index) => {
+                    if (this.voicePeerPasswords[index] !== undefined) return this.voicePeerPasswords[index];
+                    const peer = candidates.find(item => item.id === Number(this.voicePeerIds[index]));
+                    return (peer && peer.password) || '';
+                });
+                this.showVoicePeerPasswords = Array.from(
+                    {length: count}, (_, index) => Boolean(this.showVoicePeerPasswords[index]));
+                const defaultBand = this.bandPreset(this.provisioning.frequency_band);
+                this.voiceChannelSettings = Array.from({length: count}, (_, index) => this.voiceChannelSettings[index] || {
+                    frequency_band: this.provisioning.frequency_band,
+                    tx_frequency_mhz: (defaultBand.base / 1000000) + ((index + 1) * 0.0125),
+                    modem_type: 'uart', modem_mode: 'air', modem_port: `/dev/ttyUSB${index + 1}`,
+                    rx_level: 50, tx_level: 50, dfsi_rtrt: true, dfsi_jitter: 200,
+                    dfsi_call_timeout: 200, dfsi_full_duplex: false
+                });
+            },
+            updateVoicePeerSelection(index) {
+                const peer = this.availableProvisioningPeers.find(
+                    item => item.id === Number(this.voicePeerIds[index]));
+                this.voicePeerPasswords[index] = (peer && peer.password) || '';
+            },
+            usesDfsi() {
+                if (this.provisioning.configuration_type === 'bridge') return false;
+                if (this.provisioning.modem_mode === 'dfsi') return true;
+                return this.provisioning.configuration_type === 'trunked' &&
+                    this.voiceChannelSettings.some(channel => channel.modem_mode === 'dfsi');
+            },
+            enforceDfsiProtocol() {
+                if (!this.usesDfsi()) return;
+                this.provisioning.dmr = false;
+                this.provisioning.p25 = true;
+                this.provisioning.nxdn = false;
+                this.provisioning.trunking_protocol = 'p25';
+            },
+            advanceProvisioning() {
+                if (this.provisioningStep === 1) this.syncVoicePeerSelections();
+                if (this.provisioningStep === 2 && !this.validatePeerPasswords()) return;
+                this.enforceDfsiProtocol();
+                this.provisioningError = '';
+                this.provisioningStep++;
+            },
+            async goToProvisioningStep(step) {
+                const target = Math.max(1, Math.min(8, Number(step)));
+                if (target > 1) this.syncVoicePeerSelections();
+                this.enforceDfsiProtocol();
+                if (target > 2 && !this.validatePeerPasswords()) {
+                    this.provisioningStep = 2;
+                    return;
+                }
+                this.provisioningError = '';
+                if (target === 8) {
+                    await this.reviewProvisioning();
+                    return;
+                }
+                this.provisioningStep = target;
+            },
+            validatePeerPasswords() {
+                if (!String(this.provisioning.fne_password || '').trim()) {
+                    this.provisioningError = 'Enter an FNE password for the primary peer.';
+                    return false;
+                }
+                if (this.provisioning.configuration_type !== 'trunked') return true;
+                const count = Number(this.provisioning.voice_channel_count);
+                if (this.voicePeerIds.length !== count || this.voicePeerIds.some(peerId => !Number(peerId))) {
+                    this.provisioningError = 'Select a peer for every trunked voice channel.';
+                    return false;
+                }
+                if (this.voicePeerPasswords.length !== count ||
+                    this.voicePeerPasswords.some(password => !String(password || '').trim())) {
+                    this.provisioningError = 'Enter an FNE password for every trunked voice channel.';
+                    return false;
+                }
+                return true;
+            },
+            openProvisioningFromPeer(peer) {
+                this.resetProvisioning(peer);
+                this.showProvisioning = true;
+            },
+            closeProvisioning() {
+                if (this.provisioningBusy) return;
+                this.showProvisioning = false;
+            },
+            parseHex(value, label, minimum, maximum) {
+                const text = String(value || '').trim();
+                if (!/^[0-9A-F]+$/i.test(text)) {
+                    throw new Error(`${label} must contain hexadecimal digits only, without a prefix.`);
+                }
+                const parsed = Number.parseInt(text, 16);
+                if (parsed < minimum || parsed > maximum) {
+                    throw new Error(`${label} must be between ${minimum.toString(16).toUpperCase()} and ${maximum.toString(16).toUpperCase()}.`);
+                }
+                return parsed;
+            },
+            bandPreset(bandName) {
+                const bands = {
+                    '800mhz': {id: 0, base: 851006250, spacing: 6250, offset: -45000000, min: 851, max: 870},
+                    '900mhz': {id: 15, base: 935001250, spacing: 6250, offset: -39000000, min: 935, max: 960},
+                    'uhf': {id: 2, base: 450000000, spacing: 6250, offset: 5000000, min: 450, max: 470},
+                    'vhf': {id: 3, base: 146000000, spacing: 6250, offset: 600000, min: 146, max: 148},
+                    'vhf-hi': {id: 4, base: 150000000, spacing: 6250, offset: 600000, min: 150, max: 174},
+                    'uhf-ham': {id: 5, base: 430000000, spacing: 6250, offset: 5000000, min: 430, max: 450}
+                };
+                return bands[bandName || this.provisioning.frequency_band];
+            },
+            updateFrequencyAssignment(resetToBandBase) {
+                const band = this.bandPreset();
+                if (resetToBandBase) this.provisioning.tx_frequency_mhz = band.base / 1000000;
+                const tx = Math.round(Number(this.provisioning.tx_frequency_mhz) * 1000000);
+                this.provisioning.tx_frequency = tx;
+                this.provisioning.rx_frequency = tx + band.offset;
+                this.provisioning.channel_id = band.id;
+                this.provisioning.channel_no = Math.floor((tx - band.base) / band.spacing);
+            },
+            voiceFrequencyAssignment(channel, resetToBandBase) {
+                const band = this.bandPreset(channel.frequency_band);
+                if (resetToBandBase) channel.tx_frequency_mhz = band.base / 1000000;
+            },
+            provisioningPayload() {
+                const p = this.provisioning;
+                this.enforceDfsiProtocol();
+                const voiceChannelCount = Number(p.voice_channel_count);
+                if (!this.validatePeerPasswords()) throw new Error(this.provisioningError);
+                const channel = {
+                    name: 'control', frequency_band: p.frequency_band,
+                    channel_id: Number(p.channel_id), channel_no: Number(p.channel_no),
+                    tx_frequency: Number(p.tx_frequency), rx_frequency: Number(p.rx_frequency),
+                    modem_type: p.modem_type, modem_port: p.modem_port
+                };
+                const voices = [];
+                for (let i = 0; i < voiceChannelCount; i++) {
+                    const vc = this.voiceChannelSettings[i];
+                    voices.push({name: `voice-${i + 1}`, frequency_band: vc.frequency_band,
+                        tx_frequency: Math.round(Number(vc.tx_frequency_mhz) * 1000000),
+                        modem_type: vc.modem_type, modem_mode: vc.modem_mode, modem_port: vc.modem_port,
+                        rx_level: Number(vc.rx_level), tx_level: Number(vc.tx_level), dfsi_rtrt: vc.dfsi_rtrt,
+                        dfsi_jitter: Number(vc.dfsi_jitter), dfsi_call_timeout: Number(vc.dfsi_call_timeout),
+                        dfsi_full_duplex: vc.dfsi_full_duplex});
+                }
+                const voiceConnections = this.voicePeerIds.map((peerId, index) => {
+                    const peer = this.availableProvisioningPeers.find(item => item.id === Number(peerId));
+                    return {peer_id: Number(peerId), identity: peer ? peer.name : '',
+                        fne_address: p.fne_address, fne_port: Number(p.fne_port),
+                        fne_password: this.voicePeerPasswords[index] || ''};
+                });
+                return {
+                    configuration_type: p.configuration_type,
+                    single_template: p.single_template,
+                    trunking_protocol: p.trunking_protocol,
+                    connection: {peer_id: Number(p.peer_id), identity: p.identity, fne_address: p.fne_address,
+                        fne_port: Number(p.fne_port), fne_password: p.fne_password},
+                    voice_connections: p.configuration_type === 'trunked' ? voiceConnections : [],
+                    rpc: {address: p.rpc_address, base_port: Number(p.rpc_base_port), password: p.rpc_password},
+                    rest: {enabled: p.rest_enabled, address: p.rest_address, base_port: Number(p.rest_base_port), password: p.rest_password},
+                    logging: {display_level: Number(p.display_level), file_level: Number(p.file_level), file_path: p.log_path,
+                        activity_file_path: p.activity_log_path, file_root: p.log_root, use_syslog: p.use_syslog,
+                        disable_non_authoritative: p.disable_non_authoritative},
+                    network_behavior: {update_lookups: p.update_lookups, save_lookups: p.save_lookups,
+                        allow_activity_transfer: p.allow_activity_transfer, allow_diagnostic_transfer: p.allow_diagnostic_transfer,
+                        allow_status_transfer: p.allow_status_transfer},
+                    network_security: {encrypted: p.network_encrypted, preshared_key: p.preshared_key,
+                        kmf_preshared_key: p.kmf_preshared_key},
+                    lookups: {radio_id_file: p.radio_id_file, radio_id_time: Number(p.radio_id_time), radio_id_acl: p.radio_id_acl,
+                        talkgroup_id_file: p.talkgroup_id_file, talkgroup_id_time: Number(p.talkgroup_id_time), talkgroup_id_acl: p.talkgroup_id_acl},
+                    site: {latitude: Number(p.latitude), longitude: Number(p.longitude), height: Number(p.height), power: Number(p.power),
+                        location: p.location, cw_enabled: p.cw_enabled, cw_interval: Number(p.cw_interval), cw_callsign: p.cw_callsign},
+                    protocols: {
+                        dmr: p.configuration_type === 'trunked' ? p.trunking_protocol === 'dmr' : p.dmr,
+                        p25: p.configuration_type === 'trunked' ? p.trunking_protocol === 'p25' : p.p25,
+                        nxdn: p.configuration_type === 'trunked' ? false : p.nxdn,
+                        dmr_color_code: Number(p.dmr_color_code), dmr_net_id: Number(p.dmr_net_id), dmr_site_model: p.dmr_site_model,
+                        p25_nac: this.parseHex(p.p25_nac, 'P25 NAC', 0, 0xFFF),
+                        p25_net_id: this.parseHex(p.p25_net_id, 'P25 WACN', 1, 0xFFFFF),
+                        p25_sys_id: this.parseHex(p.p25_sys_id, 'P25 System ID', 1, 0xFFF), rfss_id: Number(p.rfss_id),
+                        site_id: Number(p.site_id), nxdn_ran: Number(p.nxdn_ran),
+                        nxdn_sys_id: Number(p.nxdn_sys_id), nxdn_site_id: Number(p.nxdn_site_id),
+                        dmr_ignore_affiliation_check: p.dmr_ignore_affiliation_check,
+                        dmr_conv_net_grant_demand: p.dmr_conv_net_grant_demand,
+                        p25_hide_remote_grant_log: p.p25_hide_remote_grant_log,
+                        p25_ignore_affiliation_check: p.p25_ignore_affiliation_check,
+                        p25_allow_rf_grant_tg_steering: p.p25_allow_rf_grant_tg_steering,
+                        p25_conv_net_grant_demand: p.p25_conv_net_grant_demand,
+                        nxdn_ignore_affiliation_check: p.nxdn_ignore_affiliation_check},
+                    host_behavior: {rf_talkgroup_hang: Number(p.rf_talkgroup_hang),
+                        mode_hang: Number(p.mode_hang), rf_mode_hang: Number(p.rf_mode_hang),
+                        net_mode_hang: Number(p.net_mode_hang)},
+                    channel: {...channel, modem_mode: p.modem_mode, rx_level: Number(p.rx_level), tx_level: Number(p.tx_level),
+                        dfsi_rtrt: p.dfsi_rtrt, dfsi_jitter: Number(p.dfsi_jitter),
+                        dfsi_call_timeout: Number(p.dfsi_call_timeout), dfsi_full_duplex: p.dfsi_full_duplex},
+                    voice_channels: p.configuration_type === 'trunked' ? voices : [],
+                    bridge: {tx_mode: p.bridge_tx_mode, source_id: Number(p.source_id),
+                        destination_id: Number(p.destination_id), slot: Number(p.slot), local_audio: p.local_audio,
+                        udp_audio: p.udp_audio, udp_metadata: p.udp_metadata,
+                        udp_send_address: p.udp_send_address, udp_send_port: Number(p.udp_send_port),
+                        udp_receive_address: p.udp_receive_address, udp_receive_port: Number(p.udp_receive_port),
+                        udp_rtp_frames: p.udp_rtp_frames, udp_use_ulaw: p.udp_use_ulaw,
+                        vox_sample_level: Number(p.vox_sample_level), drop_time_ms: Number(p.drop_time_ms),
+                        rts_ptt_enable: p.rts_ptt_enable, rts_ptt_port: p.rts_ptt_port,
+                        cts_cor_enable: p.cts_cor_enable, cts_cor_port: p.cts_cor_port,
+                        grant_demand: p.bridge_grant_demand, duplicate_to_analog: p.duplicate_to_analog,
+                        rx_audio_gain: Number(p.rx_audio_gain), tx_audio_gain: Number(p.tx_audio_gain),
+                        vocoder_decoder_gain: Number(p.vocoder_decoder_gain), vocoder_encoder_gain: Number(p.vocoder_encoder_gain),
+                        vocoder_auto_gain: p.vocoder_auto_gain, detect_mdc1200: p.detect_mdc1200,
+                        override_source_from_mdc: p.override_source_from_mdc, override_source_from_udp: p.override_source_from_udp,
+                        reset_call_for_source_change: p.reset_call_for_source_change,
+                        preamble_leader_tone: p.preamble_leader_tone, preamble_tone: Number(p.preamble_tone),
+                        preamble_length: Number(p.preamble_length), udp_ignore_rtp_timing: p.udp_ignore_rtp_timing,
+                        udp_continuous_sequence: p.udp_continuous_sequence, udp_usrp: p.udp_usrp,
+                        udp_frame_timing: p.udp_frame_timing, rts_ptt_holdoff_ms: Number(p.rts_ptt_holdoff_ms),
+                        cts_cor_invert: p.cts_cor_invert, cts_cor_holdoff_ms: Number(p.cts_cor_holdoff_ms),
+                        packet_dump: p.packet_dump, trace: p.trace,
+                        debug: p.debug, tek_enabled: p.tek_enabled, tek_algorithm: p.tek_algorithm,
+                        tek_key_id: Number(p.tek_key_id)}
+                };
+            },
+            async reviewProvisioning() {
+                this.provisioningBusy = true;
+                this.provisioningError = '';
+                try {
+                    const response = await fetch({{ ((root_path or '') ~ '/api/provisioning/validate') | tojson }}, {method: 'POST',
+                        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(this.provisioningPayload())});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(this.validationMessage(data));
+                    this.provisioningReview = data;
+                    this.provisioningStep = 8;
+                } catch (error) {
+                    this.provisioningError = error.message || 'Unable to validate the configuration.';
+                } finally { this.provisioningBusy = false; }
+            },
+            validationMessage(data) {
+                const details = data && data.detail;
+                if (Array.isArray(details)) return details.map(item => `${item.loc.slice(1).join('.')}: ${item.msg}`).join(' ');
+                return (data && (data.detail || data.message)) || 'The configuration is invalid.';
+            },
+            async downloadProvisioning() {
+                this.provisioningBusy = true;
+                this.provisioningError = '';
+                try {
+                    const response = await fetch({{ ((root_path or '') ~ '/api/provisioning/generate') | tojson }}, {method: 'POST',
+                        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(this.provisioningPayload())});
+                    if (!response.ok) throw new Error(this.validationMessage(await response.json()));
+                    if ((response.headers.get('Content-Type') || '').includes('application/json')) {
+                        const result = await response.json();
+                        if (!result.saved) throw new Error('The configuration was not saved.');
+                        this.showProvisioning = false;
+                        htmx.ajax('GET', {{ ((root_path or '') ~ '/api/peers/') | tojson }} + this.system,
+                            {target: '#peer-table', swap: 'innerHTML'});
+                        window.dispatchEvent(new CustomEvent('toast', {detail: {message: 'Peer provisioning files saved.', type: 'success'}}));
+                        return;
+                    }
+                    const blob = await response.blob();
+                    const disposition = response.headers.get('Content-Disposition') || '';
+                    const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+                    const filename = match ? decodeURIComponent(match[1]) : 'starter-configuration.yml';
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob); link.download = filename; document.body.appendChild(link);
+                    link.click(); link.remove(); URL.revokeObjectURL(link.href);
+                    this.showProvisioning = false;
+                    window.dispatchEvent(new CustomEvent('toast', {detail: {message: 'Starter configuration generated.', type: 'success'}}));
+                } catch (error) {
+                    this.provisioningError = error.message || 'Unable to generate the configuration.';
+                } finally { this.provisioningBusy = false; }
             },
             openAddPeer() {
                 if (this.$refs.addPeerForm) {

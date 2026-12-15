@@ -237,3 +237,52 @@ The System Watch control-events panel hides Call Term opcode `0F` by default.
 Clear **Hide Call Term Opcode** to include newly arriving termination events.
 Hidden events are not added to the trace buffer. The opcode filter remains
 available alongside this toggle.
+
+### Peer provisioning configurations
+
+The Peer Management starter wizard can generate conventional/enhanced host,
+trunked-site (control and voice peers), and bridge configurations. By default it
+only downloads YAML or ZIP packages and exposes no provisioned-file edit buttons.
+
+To save directly for FNE provisioning, configure `console.conf`:
+
+```bash
+PEER_PROVISIONING_ENABLED=true
+PEER_PROVISIONING_PATH="/opt/dvm/provisioning"
+```
+
+Use an absolute path matching the FNE's `master.provisioning.filePath`, and enable
+FNE provisioning separately. The management service needs write access and the
+FNE needs read access. New files use mode `0640` and new directories request `0750`;
+existing file modes are preserved on overwrite. Run under the same service account,
+or configure a shared group and group inheritance on the storage directory so the
+FNE can read newly created assets. Restart the management service after changing these settings.
+For a federated target, configure these settings on that target's management service.
+
+The wizard's final action becomes **Save to peer provisioning**. It writes
+`<path>/<peerId>/config.yml` and, for hosts, `<path>/<peerId>/iden_table.dat`.
+Trunked generation writes each selected control/voice peer's configuration and
+an independent copy of the generated identifier table. Managed hosts enable
+`network.remoteProvision`, `network.enable`, and `network.updateLookups`; bridges
+enable `remoteProvision` without introducing an unsupported lookup option.
+The generated files retain their comments and the existing configuration notice.
+
+Running the wizard again overwrites the current files and creates timestamped
+`.backup.*` files beside them. Switching a peer to a bridge also backs up and
+removes a stale host identifier table. YAML and identifier files are replaced
+individually; changes across several files or peers are not an atomic transaction.
+Peer startup must use a local bootstrap configured for remote provisioning.
+
+Peers with existing files show **Edit YAML** and **Edit identifiers** links.
+These are always visible in the Provisioning column on Edit Peers and open a
+peer-specific editor containing only that peer’s files, including validation, backups,
+restore, and backup deletion.
+Saving an edit creates a backup; editing never changes the local bootstrap.
+Only fixed asset names inside numeric peer directories are available, and
+symbolic-link assets or peer directories are rejected. The editor's existing
+2 MiB limit applies. Turning provisioning support off hides these links and
+removes dynamic access to the files, while leaving the starter downloads available.
+
+Provisioned files are excluded from the local FNE Configuration page. The peer
+editor lists at most `config.yml` and `iden_table.dat` for the selected peer;
+rows without stored files show **No provisioned files**.

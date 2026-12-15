@@ -21,7 +21,7 @@ using namespace network;
 
 /* Sends an explicit transaction without requiring operational metadata or a registered peer session. */
 
-bool Network::writeProvisioningRequest(provisioning::PeerType type, uint32_t revision, uint32_t timeoutMs)
+bool Network::writeProvisioningRequest(provisioning::PeerType type, uint32_t timeoutMs)
 {
     if (!m_enabled || hasPendingProvisioning() ||
         (m_status != NET_STAT_WAITING_CONNECT && m_status != NET_STAT_RUNNING) ||
@@ -31,7 +31,6 @@ bool Network::writeProvisioningRequest(provisioning::PeerType type, uint32_t rev
     provisioning::Request request;
     request.peerId = m_peerId;
     request.type = type;
-    request.revision = revision;
     request.timestamp = static_cast<uint32_t>(std::time(nullptr));
     uint32_t streamId = 0U;
     if (RAND_bytes(request.nonce.data(), request.nonce.size()) != 1 ||

@@ -87,6 +87,7 @@ def get_minimal_fallback_config() -> Dict[str, Any]:
         },
         'network': {
             'enable': True,
+            'remoteProvision': False,
             'id': 100000,
             'address': '127.0.0.1',
             'port': 62031,

@@ -15,7 +15,7 @@ Configuration Management for DVM FNE CLI/Web UI Management Platform
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 import re
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, validator, root_validator
 
 
 class FederationNodeConfig(BaseModel):
@@ -82,6 +82,66 @@ class EditableConfigFile(BaseModel):
 class ConsoleConfig(BaseModel):
     """Console configuration model."""
     
+    peer_provisioning_enabled: bool = Field(
+        default=False, description="Save starter configurations in the FNE peer provisioning directory",
+    )
+    peer_provisioning_path: Optional[Path] = Field(
+        default=None, description="Absolute directory shared with master.provisioning.filePath",
+    )
+
+    @validator('peer_provisioning_path')
+    def absolute_provisioning_path(cls, value):
+        if value is not None and not value.is_absolute():
+            raise ValueError("peer_provisioning_path must be absolute")
+        return value
+
+    @root_validator(skip_on_failure=True)
+    def provisioning_path_required(cls, values):
+        if values.get('peer_provisioning_enabled') and values.get('peer_provisioning_path') is None:
+            raise ValueError("peer_provisioning_path is required when peer provisioning is enabled")
+        return values
+
+    provisioning_fne_host: Optional[str] = Field(
+        default=None,
+        description="Default FNE traffic hostname used by the starter provisioning wizard",
+    )
+    provisioning_p25_sys_id: int = Field(
+        default=0x001,
+        ge=1,
+        le=0xFFF,
+        description="Default hexadecimal P25 System ID used by the provisioning wizard",
+    )
+    provisioning_p25_wacn: int = Field(
+        default=0xBB800,
+        ge=1,
+        le=0xFFFFF,
+        description="Default hexadecimal P25 WACN used by the provisioning wizard",
+    )
+    provisioning_p25_nac: int = Field(
+        default=0x293,
+        ge=0,
+        le=0xFFF,
+        description="Default hexadecimal P25 NAC used by the provisioning wizard",
+    )
+    provisioning_dmr_net_id: int = Field(
+        default=1,
+        ge=1,
+        le=511,
+        description="Default DMR Network ID used by the provisioning wizard",
+    )
+    provisioning_dmr_color_code: int = Field(
+        default=1,
+        ge=0,
+        le=15,
+        description="Default DMR Color Code used by the provisioning wizard",
+    )
+    provisioning_nxdn_ran: int = Field(
+        default=1,
+        ge=0,
+        le=63,
+        description="Default NXDN RAN used by the provisioning wizard",
+    )
+
     # API Configuration
     system_port: int = Field(default=9990, description="System REST API port")
     system_acl: str = Field(default="RPT1234", description="System REST API password")
@@ -290,6 +350,15 @@ class ConsoleConfig(BaseModel):
                     key_map = {
                         'SYSTEM_PORT': 'system_port',
                         'SYSTEM_ACL': 'system_acl',
+                        'PROVISIONING_FNE_HOST': 'provisioning_fne_host',
+                        'PROVISIONING_P25_SYSTEM_ID': 'provisioning_p25_sys_id',
+                        'PROVISIONING_P25_WACN': 'provisioning_p25_wacn',
+                        'PROVISIONING_P25_NAC': 'provisioning_p25_nac',
+                        'PROVISIONING_DMR_NETWORK_ID': 'provisioning_dmr_net_id',
+                        'PROVISIONING_DMR_COLOR_CODE': 'provisioning_dmr_color_code',
+                        'PROVISIONING_NXDN_RAN': 'provisioning_nxdn_ran',
+                        'PEER_PROVISIONING_ENABLED': 'peer_provisioning_enabled',
+                        'PEER_PROVISIONING_PATH': 'peer_provisioning_path',
                         'API_HOST': 'api_host',
                         'FNE_HEALTH_TIMEOUT_SEC': 'fne_health_timeout_sec',
                         'SYSTEM_WATCH_WEBSOCKET_URL': 'sysview_websocket_url',
@@ -316,7 +385,9 @@ class ConsoleConfig(BaseModel):
                     if key in key_map:
                         pydantic_key = key_map[key]
                         # Convert to appropriate type
-                        if pydantic_key.endswith('_port'):
+                        if pydantic_key in {'provisioning_p25_sys_id', 'provisioning_p25_wacn', 'provisioning_p25_nac', 'provisioning_dmr_net_id', 'provisioning_dmr_color_code', 'provisioning_nxdn_ran'}:
+                            config_data[pydantic_key] = int(value, 0)
+                        elif pydantic_key.endswith('_port'):
                             config_data[pydantic_key] = int(value)
                         elif pydantic_key.endswith('_sec'):
                             config_data[pydantic_key] = int(value)

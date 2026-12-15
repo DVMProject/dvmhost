@@ -17,10 +17,6 @@
 #include <openssl/rand.h>
 #include <algorithm>
 #include <chrono>
-#include <cmath>
-#include <cstring>
-#include <ctime>
-#include <limits>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -69,15 +65,14 @@ bool Provisioning::encodeRequest(const Request& request, const std::string& pass
     data[5U] = static_cast<uint8_t>(request.type);
 
     SET_UINT32(request.peerId, data, 8U);
-    SET_UINT32(request.revision, data, 12U);
 
-    std::copy(request.nonce.begin(), request.nonce.end(), data + 16U);
+    std::copy(request.nonce.begin(), request.nonce.end(), data + 12U);
 
-    SET_UINT32(request.timestamp, data, 32U);
+    SET_UINT32(request.timestamp, data, 28U);
 
     // compute the authentication code for the request fields
-    const auto mac = authenticate(data, 36U, password);
-    std::copy(mac.begin(), mac.end(), data + 36U);
+    const auto mac = authenticate(data, 32U, password);
+    std::copy(mac.begin(), mac.end(), data + 32U);
 
     return true;
 }
@@ -93,11 +88,10 @@ bool Provisioning::decodeRequest(const uint8_t* data, size_t length, const std::
     Request candidate;
     candidate.type = static_cast<PeerType>(data[5U]);
     candidate.peerId = GET_UINT32(data, 8U);
-    candidate.revision = GET_UINT32(data, 12U);
 
-    std::copy(data + 16U, data + 32U, candidate.nonce.begin());
+    std::copy(data + 12U, data + 28U, candidate.nonce.begin());
 
-    candidate.timestamp = GET_UINT32(data, 32U);
+    candidate.timestamp = GET_UINT32(data, 28U);
 
     // calculate the time skew between the current time and the candidate's timestamp
     const uint32_t skew = now > candidate.timestamp ? now - candidate.timestamp : candidate.timestamp - now;
@@ -109,7 +103,7 @@ bool Provisioning::decodeRequest(const uint8_t* data, size_t length, const std::
     return true;
 }
 
-/* Encodes an immutable publication or an asset-free status response. */
+/* Encodes a configuration bundle or an asset-free status response. */
 
 bool Provisioning::encodeBundle(const Bundle& bundle, const std::array<uint8_t, 16U>& nonce, const std::string& password, std::vector<uint8_t>& data)
 {
@@ -140,12 +134,11 @@ bool Provisioning::encodeBundle(const Bundle& bundle, const std::array<uint8_t, 
     data[6U] = static_cast<uint8_t>(bundle.status);
 
     SET_UINT32(bundle.peerId, data.get(), 8U);
-    SET_UINT32(bundle.revision, data.get(), 12U);
 
-    std::copy(nonce.begin(), nonce.end(), data.get() + 16U);
+    std::copy(nonce.begin(), nonce.end(), data.get() + 12U);
 
-    SET_UINT32(static_cast<uint32_t>(bundle.configuration.size()), data.get(), 32U);
-    SET_UINT32(static_cast<uint32_t>(bundle.identifierTable.size()), data.get(), 36U);
+    SET_UINT32(static_cast<uint32_t>(bundle.configuration.size()), data.get(), 28U);
+    SET_UINT32(static_cast<uint32_t>(bundle.identifierTable.size()), data.get(), 32U);
 
     auto out = std::copy(bundle.configuration.begin(), bundle.configuration.end(), data.get() + BUNDLE_HEADER_SIZE);
     std::copy(bundle.identifierTable.begin(), bundle.identifierTable.end(), out);
@@ -163,11 +156,11 @@ bool Provisioning::decodeBundle(const uint8_t* data, size_t length, const std::a
 {
     if (data == nullptr || password.empty() || length < BUNDLE_HEADER_SIZE + 32U || length > MAX_BUNDLE_SIZE ||
         std::memcmp(data, "PRB1", 4U) != 0 || data[4U] != VERSION || data[7U] != 0U ||
-        !std::equal(nonce.begin(), nonce.end(), data + 16U) || !authentic(data, length, password))
+        !std::equal(nonce.begin(), nonce.end(), data + 12U) || !authentic(data, length, password))
         return false;
 
-    const uint32_t yamlLength = GET_UINT32(data, 32U);
-    const uint32_t idenLength = GET_UINT32(data, 36U);
+    const uint32_t yamlLength = GET_UINT32(data, 28U);
+    const uint32_t idenLength = GET_UINT32(data, 32U);
     const size_t assets = length - BUNDLE_HEADER_SIZE - 32U;
     if (yamlLength > assets || idenLength != assets - yamlLength)
         return false;
@@ -177,7 +170,6 @@ bool Provisioning::decodeBundle(const uint8_t* data, size_t length, const std::a
     candidate.peerId = GET_UINT32(data, 8U);
     candidate.type = static_cast<PeerType>(data[5U]);
     candidate.status = static_cast<Status>(data[6U]);
-    candidate.revision = GET_UINT32(data, 12U);
     candidate.configuration.assign(reinterpret_cast<const char*>(data + BUNDLE_HEADER_SIZE), yamlLength);
     candidate.identifierTable.assign(reinterpret_cast<const char*>(data + BUNDLE_HEADER_SIZE + yamlLength), idenLength);
 
@@ -197,48 +189,40 @@ bool Provisioning::validate(const Bundle& bundle, std::string& error)
     error.clear();
 
     if (bundle.status != Status::BUNDLE || !validBundle(bundle)) {
-        error = "Invalid bundle envelope";
+        error = "invalid bundle envelope";
         return false;
     }
     try {
         yaml::Node conf;
         if (bundle.configuration.find('\0') != std::string::npos || !yaml::Parse(conf, bundle.configuration) || !conf.isMap() ||
             !conf["network"].isMap() || !conf["system"].isMap()) {
-            error = "Configuration requires system and network mappings";
+            error = "configuration requires system and network mappings";
             return false;
         }
 
         // extract the network mapping from the configuration
         yaml::Node network = conf["network"];
-        for (const char* key : LOCAL_NETWORK_FIELDS) {
-            if (!network[key].isNone()) {
-                error = "Configuration contains bootstrap-owned network field";
-                return false;
-            }
+        if (network["remoteProvision"].as<std::string>("") != "true") {
+            error = "managed configuration requires remoteProvision true";
+            return false;
         }
 
-        // ensure that the network mapping does not contain any bootstrap-owned fields
-        if (network["updateLookups"].as<std::string>("") != "true" || network["remoteProvision"].as<std::string>("") != "true") {
-            error = "Managed configuration requires updateLookups and remoteProvision true";
+        if (bundle.type == PeerType::HOST && network["updateLookups"].as<std::string>("") != "true") {
+            error = "managed host configuration requires updateLookups true";
             return false;
         }
 
         // check that the bundle type is consistent with the expected peer type for hosts
         if (bundle.type != PeerType::HOST) {
             if (!bundle.identifierTable.empty()) {
-                error = "Identifier tables are only supported for hosts";
+                error = "identifier tables are only supported for hosts";
                 return false;
             }
             return true;
         }
-
-        if (!conf["system"]["iden_table"]["file"].isNone()) {
-            error = "Host identifier-table path is locally owned";
-            return false;
-        }
     }
     catch (const std::exception&) {
-        error = "Invalid managed YAML";
+        error = "invalid managed YAML";
         return false;
     }
 
@@ -252,14 +236,16 @@ bool Provisioning::validate(const Bundle& bundle, std::string& error)
         if (first == std::string::npos || line[first] == '#')
             continue;
 
-        std::istringstream row(line);
+        // The standard table format permits a trailing comma; trim line endings before tokenizing.
+        const size_t last = line.find_last_not_of(" \t\r");
+        std::istringstream row(line.substr(0U, last + 1U));
         std::string field;
         std::vector<double> fields;
         while (std::getline(row, field, ',')) {
             double value = 0.0;
 
             if (!number(field, value)) {
-                error = "Invalid identifier-table numeric field";
+                error = "invalid identifier-table numeric field";
                 return false;
             }
 
@@ -267,17 +253,17 @@ bool Provisioning::validate(const Bundle& bundle, std::string& error)
         }
 
         // validate the identifier table entry format and value ranges
-        if (fields.size() != 5U || (!line.empty() && line.back() == ',') || fields[0U] < 0.0 || fields[0U] > 255.0 ||
+        if (fields.size() != 5U || fields[0U] < 0.0 || fields[0U] > 255.0 ||
             std::floor(fields[0U]) != fields[0U] || fields[1U] <= 0.0 || fields[1U] > std::numeric_limits<uint32_t>::max() ||
             std::floor(fields[1U]) != fields[1U] || fields[2U] < 0.0 || fields[2U] > 125000.0 || fields[4U] <= 0.0 ||
             !ids.insert(static_cast<uint32_t>(fields[0U])).second) {
-            error = "Invalid or duplicate identifier-table entry";
+            error = "invalid or duplicate identifier-table entry";
             return false;
         }
     }
 
     if (ids.empty()) {
-        error = "Host publication requires an identifier table";
+        error = "host publication requires an identifier table";
         return false;
     }
 
@@ -298,19 +284,24 @@ bool Provisioning::compose(const Bundle& bundle, const yaml::Node& bootstrap, co
             local["remoteProvision"].as<std::string>("") != "true" ||
             local["address"].as<std::string>("").empty() || local["password"].as<std::string>("").empty() ||
             (bundle.type == PeerType::HOST && identifierPath.empty())) {
-            error = "Invalid bootstrap identity or connection settings";
+            error = "invalid bootstrap identity or connection settings";
             return false;
         }
 
         yaml::Node candidate;
         yaml::Parse(candidate, bundle.configuration);
         for (const char* key : LOCAL_NETWORK_FIELDS) {
+            // discard managed connection settings even when the bootstrap omits an optional field
+            candidate["network"].erase(key);
             if (!local[key].isNone())
                 candidate["network"][key] = local[key];
         }
 
         candidate["network"]["remoteProvision"] = "true";
-        candidate["network"]["updateLookups"] = "true";
+        if (bundle.type == PeerType::HOST)
+            candidate["network"]["updateLookups"] = "true";
+        else
+            candidate["network"].erase("updateLookups");
 
         if (bundle.type == PeerType::HOST)
             candidate["system"]["iden_table"]["file"] = identifierPath;
@@ -320,7 +311,7 @@ bool Provisioning::compose(const Bundle& bundle, const yaml::Node& bootstrap, co
         return true;
     }
     catch (const std::exception&) {
-        error = "Cannot compose effective configuration";
+        error = "cannot compose effective configuration";
         return false;
     }
 }
@@ -334,7 +325,7 @@ bool Provisioning::fetch(const BootstrapOptions& options, Bundle& bundle, std::s
     if (options.address.empty() || options.metadataPort == 0U || options.peerId == 0U || options.peerId >= 999999999U ||
         !validType(options.type) || options.password.empty() || options.attempts == 0U || options.attempts > 5U ||
         options.timeoutMs == 0U || options.timeoutMs > 120000U || (!options.presharedKey.empty() && options.presharedKey.size() != 32U)) {
-        error = "Invalid bootstrap options";
+        error = "invalid bootstrap options";
         return false;
     }
 
@@ -342,7 +333,7 @@ bool Provisioning::fetch(const BootstrapOptions& options, Bundle& bundle, std::s
     uint32_t remoteLength = 0U;
     udp::Socket socket(options.localPort);
     if (udp::Socket::lookup(options.address, options.metadataPort, remote, remoteLength) != 0 || !socket.open(remote)) {
-        error = "Cannot open provisioning endpoint";
+        error = "cannot open provisioning endpoint";
         return false;
     }
 
@@ -355,14 +346,13 @@ bool Provisioning::fetch(const BootstrapOptions& options, Bundle& bundle, std::s
         Request request;
         request.peerId = options.peerId;
         request.type = options.type;
-        request.revision = options.revision;
         request.timestamp = static_cast<uint32_t>(std::time(nullptr));
         uint32_t streamId = 0U;
 
         // generate a random nonce and stream ID for the provisioning request
         if (RAND_bytes(request.nonce.data(), request.nonce.size()) != 1 ||
             RAND_bytes(reinterpret_cast<uint8_t*>(&streamId), sizeof(streamId)) != 1 || streamId == 0U) {
-            error = "Cannot generate provisioning challenge";
+            error = "cannot generate provisioning challenge";
             return false;
         }
 
@@ -370,7 +360,7 @@ bool Provisioning::fetch(const BootstrapOptions& options, Bundle& bundle, std::s
         uint8_t data[REQUEST_SIZE] = {};
         if (!encodeRequest(request, options.password, data, sizeof(data)) || 
             !queue.write(data, sizeof(data), streamId, options.peerId, options.peerId, { NET_FUNC::PROVISION, NET_SUBFUNC::NOP }, RTP_END_OF_CALL_SEQ, remote, remoteLength)) {
-            error = "Cannot send provisioning request";
+            error = "cannot send provisioning request";
             return false;
         }
 
@@ -408,8 +398,8 @@ bool Provisioning::fetch(const BootstrapOptions& options, Bundle& bundle, std::s
             // decode and validate the provisioning bundle using the provided nonce and password
             Bundle response;
             if (!decodeBundle(owner.get(), assembledLength, request.nonce, options.password, response) ||
-                response.peerId != options.peerId || response.type != options.type || (response.status == Status::UNCHANGED && (options.revision == 0U || response.revision != options.revision))) {
-                error = "Invalid provisioning response";
+                response.peerId != options.peerId || response.type != options.type) {
+                error = "invalid provisioning response";
                 return false;
             }
 
@@ -423,8 +413,92 @@ bool Provisioning::fetch(const BootstrapOptions& options, Bundle& bundle, std::s
         }
     }
 
-    error = "Provisioning request timed out";
+    error = "provisioning request timed out";
     return false;
+}
+
+/* Completes bootstrap before any operational configuration is consumed. */
+
+bool Provisioning::loadStartup(yaml::Node& configuration, PeerType type, std::string& identifierTable, std::string& error)
+{
+    identifierTable.clear();
+    error.clear();
+    try {
+        yaml::Node bootstrap = configuration;
+        yaml::Node local = bootstrap["network"];
+        if (!local["remoteProvision"].as<bool>(false))
+            return true;
+
+        const uint32_t port = local["port"].as<uint32_t>(TRAFFIC_DEFAULT_PORT);
+        const uint32_t localPort = local["local"].as<uint32_t>(0U);
+        if (port == 0U || port >= 65535U || localPort > 65535U) {
+            error = "invalid bootstrap network port";
+            return false;
+        }
+
+        // prepare bootstrap options for the remote provisioning request
+        BootstrapOptions options;
+        options.address = local["address"].as<std::string>();
+        options.metadataPort = static_cast<uint16_t>(port + 1U);
+        options.peerId = local["id"].as<uint32_t>(0U);
+        options.password = local["password"].as<std::string>();
+        options.type = type;
+
+        if (local["encrypted"].as<bool>(false)) {
+            std::string key = local["presharedKey"].as<std::string>();
+            if (key.size() == 32U)
+                key += key;
+            if (key.size() != 64U || key.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+                error = "invalid bootstrap transport encryption key";
+                return false;
+            }
+            options.presharedKey.resize(32U);
+            for (size_t i = 0U; i < options.presharedKey.size(); ++i)
+                options.presharedKey[i] = static_cast<uint8_t>(std::strtoul(key.substr(i * 2U, 2U).c_str(), nullptr, 16));
+        }
+
+        // fetch the provisioning bundle from the remote server using the prepared options
+        Bundle bundle;
+        if (!fetch(options, bundle, error))
+            return false;
+        if (bundle.status != Status::BUNDLE) {
+            switch (bundle.status) {
+            case Status::UNASSIGNED:
+                error = "no provisioning assignment for this peer";
+                break;
+            case Status::INCOMPATIBLE:
+                error = "provisioning assignment has the wrong executable type";
+                break;
+            case Status::UNAVAILABLE:
+                error = "provisioning assignment is unavailable";
+                break;
+            default:
+                error = "provisioning requires a complete startup bundle";
+                break;
+            }
+            return false;
+        }
+
+        yaml::Node effective;
+        // the host consumes the supplied table in memory; this marker is never opened as a file
+        if (!compose(bundle, configuration, "FNE-provisioned", effective, error))
+            return false;
+
+        if (type == PeerType::HOST && !effective["network"]["enable"].as<bool>(false)) {
+            error = "provisioned host must enable networking for central lookups";
+            return false;
+        }
+
+        identifierTable = std::move(bundle.identifierTable);
+
+        configuration = effective;
+
+        return true;
+    }
+    catch (const std::exception&) {
+        error = "cannot load provisioning startup configuration";
+        return false;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -516,14 +590,13 @@ bool Provisioning::validBundle(const Bundle& bundle)
         return false;
 
     // check that the configuration and identifier table sizes do not exceed the maximum allowed bundle size
-    if (bundle.configuration.size() > MAX_BUNDLE_SIZE - 72U ||
-        bundle.identifierTable.size() > MAX_BUNDLE_SIZE - 72U - bundle.configuration.size())
+    if (bundle.configuration.size() > MAX_BUNDLE_SIZE - BUNDLE_HEADER_SIZE - 32U ||
+        bundle.identifierTable.size() > MAX_BUNDLE_SIZE - BUNDLE_HEADER_SIZE - 32U - bundle.configuration.size())
         return false;
 
     // check that the bundle status and associated fields are consistent with the expected invariants
-    if ((bundle.status == Status::BUNDLE && (bundle.revision == 0U || bundle.configuration.empty())) ||
-        (bundle.status != Status::BUNDLE && (!bundle.configuration.empty() || !bundle.identifierTable.empty())) ||
-        (bundle.status == Status::UNCHANGED && bundle.revision == 0U))
+    if ((bundle.status == Status::BUNDLE && bundle.configuration.empty()) ||
+        (bundle.status != Status::BUNDLE && (!bundle.configuration.empty() || !bundle.identifierTable.empty())))
         return false;
 
     return true;

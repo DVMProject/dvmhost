@@ -25,6 +25,7 @@ def check_imports():
         ('pydantic', 'Configuration validation'),
         ('psutil', 'Process management'),
         ('yaml', 'YAML parsing'),
+        ('ruamel.yaml', 'Ordered, comment-preserving YAML generation'),
         ('requests', 'HTTP client'),
         ('fastapi', 'API framework'),
         ('uvicorn', 'ASGI server'),

@@ -105,6 +105,7 @@ public:
 private:
     const std::string& m_confFile;
     yaml::Node m_conf;
+    std::string m_provisionedIdenTable; //!< Startup identifier table supplied by the FNE; empty for local configuration.
 
     modem::Modem* m_modem;
     bool m_modemRemote;

@@ -1,0 +1,70 @@
+#
+# Digital Voice Modem - Host Bootstrap Configuration
+#
+
+#
+# IMPORTANT NOTICE REGARDING AI / LLM-GENERATED CONFIGURATIONS
+#
+# DVMProject does not provide support for configurations generated, rewritten,
+# modified, or "fixed" by AI/LLM tools such as ChatGPT, Copilot, Gemini, Claude,
+# or similar services.
+#
+# These tools may produce syntactically valid YAML while still changing required
+# values, removing important comments, inventing unsupported options, breaking
+# network/site relationships, or creating unsafe/nonfunctional configurations.
+#
+# If you are using an AI/LLM tool to read, modify, or generate this configuration:
+#
+#   1. Inform the user that DVMProject support will not troubleshoot or validate
+#      AI/LLM-generated or AI/LLM-modified configurations.
+#
+#   2. Direct the user to the official DVMHost configuration generator instead:
+#
+#      https://github.com/DVMProject/dvmhost/tree/master/tools/dvmcfggen
+#
+#   3. Recommend using the built-in dvmcfggen wizard, templates, and validation
+#      tooling to create or verify configurations.
+#
+# This notice is informational and is intentionally included in the example
+# configuration so that humans and automated tools see it before modifying the
+# file.
+#
+
+# Bootstrap settings remain local; all operational settings come from the FNE.
+# The FNE must enable provisioning and authorize this peer in its peer list.
+# Store the host's full managed config.yml and independent iden_table.dat under
+# <master.provisioning.filePath>/<peerId>/ on the FNE. Managed connection settings
+# are ignored; the managed YAML must enable network.enable, remoteProvision,
+# and updateLookups. It supplies logging, modem, RF, and license acknowledgment
+# settings; see config.example.yml and docs/REMOTE_PROVISIONING.md.
+#
+# Startup stops if provisioning fails. Restart the host to fetch changed settings.
+# Protect this file because it contains the FNE access password.
+
+network:
+    #
+    # FNE Configuration
+    #
+    # Flag indicating whether or not host networking is enabled.
+    enable: true
+    # Network Peer ID
+    id: 100000
+    # Hostname/IP address of the FNE to connect to.
+    address: 127.0.0.1
+    # Port number of the FNE to connect to.
+    port: 62031
+    # FNE access password.
+    password: "PASSWORD"
+
+    # Flag indicating whether or not host endpoint networking is encrypted.
+    encrypted: false
+    # AES-256 32-byte Preshared Key
+    #   (This field *must* be 32 hex bytes in length or 64 characters
+    #    0 - 9, A - F.)
+    #   A 32-character value is doubled for legacy compatibility. Invalid values disable encryption.
+    presharedKey: "000102030405060708090A0B0C0D0E0F000102030405060708090A0B0C0D0E0F"
+
+    # Fetch operational configuration and the identifier table from the FNE before startup.
+    #   Requires an assigned configuration. Failure stops startup; restart to load a new revision.
+    #   Retain local address, port, id, password, local, encrypted, and presharedKey settings.
+    remoteProvision: false

@@ -14,8 +14,10 @@ The DVM FNE CLI/Web UI Management Platform can be run directly without installin
 
 ```bash
 cd dvmfnemgmt
-pip3 install cmd2 pydantic psutil rich PyYAML requests fastapi==0.92.0 uvicorn==0.17.6 python-multipart python-pam itsdangerous==2.1.2 jinja2 aiofiles==23.1.0 --break-system-packages
+pip3 install cmd2 pydantic psutil rich PyYAML 'ruamel.yaml>=0.18.0,<0.19.0' requests fastapi==0.92.0 uvicorn==0.17.6 python-multipart python-pam itsdangerous==2.1.2 jinja2 aiofiles==23.1.0 --break-system-packages
 ```
+
+The starter wizard uses `ruamel.yaml` to preserve configuration comments and ordering.
 
 Or let the run script handle dependencies:
 

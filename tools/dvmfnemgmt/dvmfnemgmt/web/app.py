@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 
 from dvmfnemgmt.core.config import ConsoleConfig
 from dvmfnemgmt.web.federation import FederationManager
-from dvmfnemgmt.web.routes import api, stream
+from dvmfnemgmt.web.routes import api, provisioning, stream
 from dvmfnemgmt.web.system_watch import SystemWatchBridge
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -328,6 +328,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
         # Local form posts must bypass body buffering; otherwise downstream form parsing can hang.
         if path.startswith((
             "/api/federation/",
+            "/api/provisioning/",
             "/api/status",
             "/api/affiliations",
         )) or path in {"/login", "/logout"}:
@@ -420,6 +421,7 @@ def create_app(config: ConsoleConfig) -> FastAPI:
     app.middleware("http")(_federation_proxy_middleware)
 
     app.include_router(api.router, prefix="/api", dependencies=[Depends(_require_api_auth)])
+    app.include_router(provisioning.router, prefix="/api/provisioning", dependencies=[Depends(_require_api_auth)])
     app.include_router(stream.router, prefix="/stream", dependencies=[Depends(_require_api_auth)])
     app.include_router(stream.public_router, prefix="/stream")
 
@@ -508,6 +510,17 @@ def create_app(config: ConsoleConfig) -> FastAPI:
             path="/",
         )
         return response
+
+    @app.get("/edit-peers/{peer_id}/configuration", response_class=HTMLResponse)
+    async def peer_configuration_page(request: Request, peer_id: int):
+        auth_redirect = _require_page_auth(request)
+        if auth_redirect:
+            return auth_redirect
+        if not 1 <= peer_id < 999999999:
+            raise HTTPException(status_code=404, detail="Invalid provisioning peer ID")
+        context = _ctx(request, "edit-peers")
+        context["provisioning_peer_id"] = peer_id
+        return templates.TemplateResponse("configuration.html", context)
 
     @app.get("/configuration", response_class=HTMLResponse)
     async def configuration_page(request: Request):

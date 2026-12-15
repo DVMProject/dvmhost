@@ -10,7 +10,7 @@ SPDX-License-Identifier: GPL-2.0-only
 */
 -->
 {% extends "base.html" %}
-{% block title %}Configuration Files{% endblock %}
+{% block title %}{{ "Peer Configuration" if provisioning_peer_id else "Configuration Files" }}{% endblock %}
 
 {% block head %}
 <style>
@@ -24,7 +24,12 @@ SPDX-License-Identifier: GPL-2.0-only
 {% block content %}
 <div class="space-y-6 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-6 lg:space-y-0">
     <div class="shrink-0 px-5 py-4">
+        {% if provisioning_peer_id %}
+        <a href="{{ root_path }}/edit-peers" class="text-sm text-cyan-400 hover:underline">Back to Edit Peers</a>
+        <h1 class="text-xl font-bold text-foreground">Peer {{ provisioning_peer_id }} Configuration</h1>
+        {% else %}
         <h1 class="text-xl font-bold text-foreground">Configuration Files</h1>
+        {% endif %}
         <p class="mt-1 text-sm text-muted-foreground">Edit explicitly allowlisted configuration YAML and CSV-style configuration files. Every save creates a timestamped backup.</p>
     </div>
 
@@ -79,6 +84,7 @@ SPDX-License-Identifier: GPL-2.0-only
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const apiRoot = {{ (root_path ~ '/api/config-files') | tojson }};
+    const listRoot = {{ ((root_path ~ '/api/provisioning/peers/' ~ provisioning_peer_id ~ '/files') if provisioning_peer_id else (root_path ~ '/api/config-files')) | tojson }};
     const list = document.getElementById('config-file-list');
     const message = document.getElementById('config-message');
     const saveButton = document.getElementById('save-config');
@@ -262,9 +268,9 @@ document.addEventListener('DOMContentLoaded', () => {
      * @brief Load and display the content of a configuration file in the web UI.
      * @param id The identifier of the configuration file to load.
      */
-    jsonRequest(apiRoot).then(data => {
+    jsonRequest(listRoot).then(data => {
         if (!data.files.length) {
-            list.innerHTML = '<p class="p-3 text-sm text-muted-foreground">No files are configured in console.conf.</p>';
+            list.innerHTML = '<p class="p-3 text-sm text-muted-foreground">{{ "No provisioned files exist for this peer. Use the starter configuration tool on Edit Peers to create them." if provisioning_peer_id else "No files are configured in console.conf." }}</p>';
             return;
         }
 
@@ -279,7 +285,8 @@ document.addEventListener('DOMContentLoaded', () => {
             list.append(button);
         });
 
-        loadFile(data.files[0].id);
+        const requestedFile = new URLSearchParams(window.location.search).get('file');
+        loadFile(data.files.some(file => file.id === requestedFile) ? requestedFile : data.files[0].id);
 
     }).catch(error => showMessage(error.message, true));
 });

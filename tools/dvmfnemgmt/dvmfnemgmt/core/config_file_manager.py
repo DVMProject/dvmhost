@@ -30,7 +30,13 @@ class ConfigFileManager:
     def __init__(self, config: ConsoleConfig):
         self.config = config
 
+    def files(self) -> List[EditableConfigFile]:
+        return [item for item in self.config.editable_config_files if not item.id.startswith("provisioned-")]
+
     def resolve(self, file_id: str) -> EditableConfigFile:
+        if str(file_id).startswith("provisioned-"):
+            from .peer_provisioning import PeerProvisioningStore
+            return PeerProvisioningStore(self.config).resolve(str(file_id))
         for item in self.config.editable_config_files:
             if item.id == str(file_id):
                 return item
@@ -107,7 +113,7 @@ class ConfigFileManager:
         item = self.resolve(file_id)
         prefix = f"{item.path.name}.backup."
         return sorted(
-            (path for path in item.path.parent.iterdir() if path.is_file() and path.name.startswith(prefix)),
+            (path for path in item.path.parent.iterdir() if path.is_file() and not path.is_symlink() and path.name.startswith(prefix)),
             reverse=True,
         )
 

@@ -127,6 +127,13 @@ namespace lookups
          * @param reloadTime Interval of time to reload the channel identity table.
          */
         IdenTableLookup(const std::string& filename, uint32_t reloadTime);
+        /**
+         * @brief Initializes a lookup with immutable, instance-owned identifier-table bytes.
+         * @param filename Display name or fallback path when contents is empty.
+         * @param reloadTime Reload interval in minutes; use zero for startup provisioning.
+         * @param contents Table bytes copied into this lookup; nonempty contents replace file reads.
+         */
+        IdenTableLookup(const std::string& filename, uint32_t reloadTime, const std::string& contents);
 
         /**
          * @brief Clears all entries from the lookup table.
@@ -160,6 +167,7 @@ namespace lookups
         bool save(bool quiet = false) override;
 
     private:
+        std::string m_contents;
         static std::mutex s_mutex;
     };
 } // namespace lookups

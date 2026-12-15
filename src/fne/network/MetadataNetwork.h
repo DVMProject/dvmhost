@@ -21,7 +21,6 @@
 #include "common/network/PacketBuffer.h"
 #include "common/ThreadPool.h"
 #include "fne/network/TrafficNetwork.h"
-#include "fne/network/ProvisioningStore.h"
 
 #include <memory>
 #include <mutex>
@@ -158,8 +157,6 @@ namespace network
         PacketBufferMap m_peerReplicaActPkt;
         PacketBufferMap m_peerPatchStatusPkt;
         PacketBufferMap m_peerTreeListPkt;
-
-        ProvisioningStore m_provisioningStore;
 
         ThreadPool m_threadPool;
 

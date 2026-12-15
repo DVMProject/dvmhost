@@ -8,6 +8,7 @@
  *
  */
 #include "Defines.h"
+#include "common/network/Provisioning.h"
 #include "common/dmr/DMRDefines.h"
 #include "common/dmr/data/EMB.h"
 #include "common/dmr/data/NetData.h"
@@ -150,6 +151,14 @@ int HostPatch::run()
     }
     catch (yaml::OperationException const& e) {
         ::fatal("cannot read the configuration file - %s (%s)", m_confFile.c_str(), e.message());
+    }
+
+    // provision before logging, hardware, audio, or traffic networking consumes configuration
+    std::string provisioningError;
+    std::string identifierTable;
+    if (!network::provisioning::Provisioning::loadStartup(m_conf, network::provisioning::PeerType::PATCH, identifierTable, provisioningError)) {
+        ::fatal("cannot provision startup configuration - %s", provisioningError.c_str());
+        return EXIT_FAILURE;
     }
 
     bool m_daemon = m_conf["daemon"].as<bool>(false);

@@ -148,6 +148,22 @@ def _t(request: Request):
 def _frag(request: Request, template: str, ctx: dict) -> HTMLResponse:
     """Render a template fragment response with request injected into context."""
     ctx["request"] = request
+    if template == "fragments/peer_table.html":
+        from ...core.peer_provisioning import PeerProvisioningStore
+        store = PeerProvisioningStore(_cfg(request))
+        provisioned = {}
+        for peer in ctx.get("peers", []):
+            peer_id = int(peer["id"])
+            try:
+                provisioned[peer_id] = store.peer_files(peer_id)
+            except ValueError:
+                provisioned[peer_id] = []
+        ctx["provisioning_enabled"] = store.enabled
+        ctx["provisioned_files"] = provisioned
+        root_path = str(request.scope.get("root_path") or "").rstrip("/")
+        if not root_path:
+            root_path = request.headers.get("x-forwarded-prefix", "").split(",", 1)[0].strip().rstrip("/")
+        ctx["root_path"] = root_path
     return _t(request).TemplateResponse(template, ctx)
 
 
@@ -439,6 +455,26 @@ def _clamp_int(value: Any, default: int, low: int, high: int) -> int:
 # Status / Dashboard
 # ---------------------------------------------------------------------------
 
+@router.get("/provisioning/peers/{peer_id}/files")
+async def list_peer_provisioning_files(request: Request, peer_id: int):
+    """List the selected peer's assets for the editor opened from Edit Peers."""
+    proxied = await _proxy_if_remote(request)
+    if proxied is not None:
+        return proxied
+    from ...core.peer_provisioning import PeerProvisioningStore
+    store = PeerProvisioningStore(_cfg(request))
+    if not store.enabled:
+        raise HTTPException(status_code=404, detail="Peer provisioning is disabled")
+    try:
+        files = store.peer_files(peer_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return JSONResponse({"files": [
+        {"id": item.id, "name": item.name, "path": str(item.path), "format": item.format}
+        for item in files
+    ]})
+
+
 @router.get("/config-files")
 async def list_config_files(request: Request):
     proxied = await _proxy_if_remote(request)
@@ -447,7 +483,7 @@ async def list_config_files(request: Request):
 
     return JSONResponse({"files": [
         {"id": item.id, "name": item.name, "path": str(item.path), "format": item.format}
-        for item in _cfg(request).editable_config_files
+        for item in ConfigFileManager(_cfg(request)).files()
     ]})
 
 

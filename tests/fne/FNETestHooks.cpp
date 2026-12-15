@@ -1306,7 +1306,10 @@ bool FNETestHooks::enqueueOrderedFrame(TrafficNetwork& network, ParrotProtocol p
 void FNETestHooks::configureProvisioning(MetadataNetwork& metadata, TrafficNetwork& traffic,
     lookups::PeerListLookup& peers, const std::string& directory, uint16_t port)
 {
-    metadata.m_provisioningStore = ProvisioningStore(directory, true);
+    yaml::Node options;
+    options["provisioning"]["enable"] = "true";
+    options["provisioning"]["filePath"] = directory;
+    traffic.setOptions(options, false);
     metadata.m_port = port;
     traffic.m_peerListLookup = &peers;
 }

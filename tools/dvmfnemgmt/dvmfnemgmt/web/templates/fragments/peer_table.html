@@ -16,6 +16,7 @@
                 <th class="bg-card pt-2 pb-2 px-4 py-3 text-center">Jitter</th>
                 <th class="bg-card pt-2 pb-2 px-4 py-3 text-right">Max Frames</th>
                 <th class="bg-card pt-2 pb-2 px-4 py-3 text-right">Max Wait</th>
+                {% if provisioning_enabled %}<th class="bg-card pt-2 pb-2 px-4 py-3">Provisioning</th>{% endif %}
                 <th class="bg-card pt-2 pb-2 px-4 py-3 text-right">Actions</th>
             </tr>
         </thead>
@@ -138,10 +139,37 @@
                     </div>
                 </td>
 
+                {% if provisioning_enabled %}
+                <td class="px-4 py-3" x-show="!editing">
+                    <div class="flex flex-wrap gap-2">
+                        {% for file in (provisioned_files or {}).get(peer.id | int, []) %}
+                        <a href="{{ root_path or '' }}/edit-peers/{{ peer.id }}/configuration?file={{ file.id | urlencode }}"
+                            class="rounded border px-2 py-1 text-xs hover:bg-input whitespace-nowrap" title="Edit {{ file.name }}">
+                            {{ 'Edit YAML' if file.format == 'yaml' else 'Edit identifiers' }}
+                        </a>
+                        {% else %}
+                        <span class="text-xs text-muted-foreground">No provisioned files</span>
+                        {% endfor %}
+                    </div>
+                </td>
+                <td class="px-4 py-3 text-xs text-muted-foreground" x-show="editing" x-cloak>Save peer changes to edit provisioning.</td>
+                {% endif %}
+
                 <!-- Action buttons (view mode) -->
                 <td class="px-4 py-3 text-right" x-show="!editing">
                     <div
                         class="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button type="button"
+                            data-provisioning-peer
+                            data-peer-id="{{ peer.id }}" data-peer-name="{{ (peer.name or '') | e }}"
+                            data-peer-password="{{ (peer.password or '') | e }}"
+                            @click="openProvisioningFromPeer($el.dataset)"
+                            class="p-1.5 rounded hover:bg-input text-foreground hover:text-emerald-400 transition-colors"
+                            title="Starter Provisioning Configuration">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l5 5v11a2 2 0 0 1-2 2Z" />
+                            </svg>
+                        </button>
                         <button @click="editing = true"
                             class="p-1.5 rounded hover:bg-input text-foreground hover:text-cyan-400 transition-colors"
                             title="Edit">

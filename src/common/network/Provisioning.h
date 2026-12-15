@@ -41,11 +41,11 @@ namespace network
         /**
          * @brief Fixed authenticated request size in bytes.
          */
-        const uint32_t REQUEST_SIZE = 68U;
+        const uint32_t REQUEST_SIZE = 64U;
         /**
          * @brief Fixed bundle header size in bytes, before assets and authentication.
          */
-        const uint32_t BUNDLE_HEADER_SIZE = 40U;
+        const uint32_t BUNDLE_HEADER_SIZE = 36U;
         /**
          * @brief Version of the provisioning envelope and ownership contract.
          */
@@ -67,10 +67,9 @@ namespace network
          */
         enum class Status : uint8_t {
             BUNDLE = 0U,                        //!< Complete published configuration.
-            UNCHANGED = 1U,                     //!< Requested revision is still current; assets omitted.
-            UNASSIGNED = 2U,                    //!< No published bundle for the authorized peer.
-            INCOMPATIBLE = 3U,                  //!< Assigned executable type differs from the request.
-            UNAVAILABLE = 4U                    //!< Published configuration could not be loaded.
+            UNASSIGNED = 1U,                    //!< No published bundle for the authorized peer.
+            INCOMPATIBLE = 2U,                  //!< Assigned executable type differs from the request.
+            UNAVAILABLE = 3U                    //!< Published configuration could not be loaded.
         };
 
         /** @} */
@@ -86,7 +85,6 @@ namespace network
         struct DVM_COMMON_API Request {
             uint32_t peerId = 0U;               //!< Bootstrap identity; must match the FNE frame peer ID.
             PeerType type = PeerType::HOST;     //!< Requested executable type.
-            uint32_t revision = 0U;             //!< Cached revision, or zero for a full download.
 
             std::array<uint8_t, 16U> nonce {};  //!< Fresh random transaction challenge.
             uint32_t timestamp = 0U;            //!< Request creation time, seconds since Unix epoch.
@@ -103,10 +101,9 @@ namespace network
         struct DVM_COMMON_API Bundle {
             uint32_t peerId = 0U;               //!< Assigned bootstrap identity.
             PeerType type = PeerType::HOST;     //!< Assigned executable type.
-            uint32_t revision = 0U;             //!< Nonzero immutable publication revision.
             Status status = Status::BUNDLE;     //!< Response outcome.
 
-            std::string configuration;          //!< Operational YAML, without bootstrap-owned network fields.
+            std::string configuration;          //!< Operational YAML; bootstrap-owned network fields are ignored during composition.
             std::string identifierTable;        //!< Independent host identifier table; empty for bridge/patch.
         };
 
@@ -129,7 +126,6 @@ namespace network
 
             std::vector<uint8_t> presharedKey;  //!< Optional transport key; empty or exactly 32 bytes.
 
-            uint32_t revision = 0U;             //!< Cached revision, zero if no usable cache exists.
             uint32_t timeoutMs = 30000U;        //!< Per-attempt timeout in milliseconds.
             uint8_t attempts = 3U;              //!< Maximum whole-transaction attempts, from one through five.
         };
@@ -229,6 +225,16 @@ namespace network
              * @return True for an authenticated response, including non-BUNDLE status responses.
              */
             static bool fetch(const provisioning::BootstrapOptions& options, provisioning::Bundle& bundle, std::string& error);
+
+            /**
+             * @brief Fetch and compose startup configuration when network.remoteProvision is enabled.
+             * @param[in,out] configuration Local bootstrap, replaced only after a complete validated bundle.
+             * @param type Executable peer type.
+             * @param[out] identifierTable Host identifier-table bytes; empty for other peers or disabled provisioning.
+             * @param[out] error Concise failure reason without configuration content.
+             * @return True if provisioning is disabled or startup configuration was loaded successfully.
+             */
+            static bool loadStartup(yaml::Node& configuration, provisioning::PeerType type, std::string& identifierTable, std::string& error);
 
         private:
             /**

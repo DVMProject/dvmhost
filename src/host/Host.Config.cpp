@@ -134,7 +134,7 @@ bool Host::readParams()
 
         // try to load bandplan identity table
         std::string idenLookupFile = systemConf["iden_table"]["file"].as<std::string>();
-        uint32_t idenReloadTime = systemConf["iden_table"]["time"].as<uint32_t>(0U);
+        uint32_t idenReloadTime = m_provisionedIdenTable.empty() ? systemConf["iden_table"]["time"].as<uint32_t>(0U) : 0U;
 
         if (idenLookupFile.length() <= 0U) {
             ::LogError(LOG_HOST, "No bandplan identity table? This must be defined!");
@@ -146,8 +146,11 @@ bool Host::readParams()
         if (idenReloadTime > 0U)
             LogInfo("    Reload: %u mins", idenReloadTime);
 
-        m_idenTable = new IdenTableLookup(idenLookupFile, idenReloadTime);
-        m_idenTable->read();
+        m_idenTable = new IdenTableLookup(idenLookupFile, idenReloadTime, m_provisionedIdenTable);
+        if (!m_idenTable->read() && !m_provisionedIdenTable.empty()) {
+            LogError(LOG_HOST, "Cannot load provisioned bandplan identity table");
+            return false;
+        }
 
         /*
         ** Channel Configuration

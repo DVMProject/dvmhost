@@ -276,11 +276,10 @@ namespace network
          *  Call after enable(true) and open(), before login or while running. Drive receipt and timeout
          *  with clock() on the same thread. Pre-login registration pauses while the request is pending.
          * @param type Executable type requesting configuration.
-         * @param revision Complete usable cached revision, or zero for all assets.
          * @param timeoutMs Total transaction timeout in milliseconds, from 1 through 120000.
          * @return True after a request was sent; false for invalid state, an overlapping request, or send failure.
          */
-        bool writeProvisioningRequest(provisioning::PeerType type, uint32_t revision = 0U, uint32_t timeoutMs = 30000U);
+        bool writeProvisioningRequest(provisioning::PeerType type, uint32_t timeoutMs = 30000U);
         /**
          * @brief Cancel pending reassembly without invoking the completion callback.
          * Also called by close(), open(), and enable(false). Use on the network's clock thread.

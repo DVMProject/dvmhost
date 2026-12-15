@@ -17,7 +17,6 @@
 #include "common/network/Provisioning.h"
 
 #include <string>
-#include <vector>
 
 namespace network
 {
@@ -26,7 +25,7 @@ namespace network
     // ---------------------------------------------------------------------------
 
     /**
-     * @brief Loads immutable peer configurations maintained by an external management tool.
+     * @brief Loads peer configurations maintained by an external management tool.
      * @ingroup fne_network
      */
     class ProvisioningStore {
@@ -44,13 +43,14 @@ namespace network
          */
         bool enabled() const;
         /**
-         * @brief Load the active immutable configuration and assets for a peer.
+         * @brief Load configuration and assets directly from a peer directory.
          * @param peerId Assigned peer identity.
+         * @param type Executable profile used to validate the assets.
          * @param[out] bundle Validated assets; unchanged on failure.
          * @param[out] error Failure reason without contents; empty means no assignment exists.
-         * @return True if the active revision was loaded and validated.
+         * @return True if the configuration and assets were loaded and validated.
          */
-        bool load(uint32_t peerId, provisioning::Bundle& bundle, std::string& error) const;
+        bool load(uint32_t peerId, provisioning::PeerType type, provisioning::Bundle& bundle, std::string& error) const;
 
     private:
         std::string m_filePath;
@@ -64,14 +64,7 @@ namespace network
          * @return True if a nonempty file was read completely within the limit.
          */
         static bool readFile(const std::string& filePath, size_t maximum, std::string& contents);
-        /**
-         * @brief Read an atomically published numeric active revision pointer.
-         * @param filePath Active pointer file to inspect.
-         * @param[out] revision Nonzero revision, or zero when no assignment exists.
-         * @param[out] error Failure reason; empty for an absent pointer.
-         * @return True if the pointer is valid or absent.
-         */
-        static bool readRevision(const std::string& filePath, uint32_t& revision, std::string& error);
+
     };
 } // namespace network
 

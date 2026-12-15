@@ -1,10 +1,35 @@
 # Remote provisioning protocol, version 1
 
-This implementation supplies the common bootstrap client, bundle codec and
-ownership checks, FNE metadata handler, and FNE configuration storage. Host,
-bridge, and patch startup integration is a subsequent change. Setting
-`remoteProvision` in those executables alone does not yet invoke this client.
-Normal RPTL/RPTK/RPTC registration is unchanged.
+Host, bridge, and patch support startup provisioning with `network.remoteProvision`
+(default `false`). When enabled, each program fetches and validates its assigned
+bundle before initializing logging, hardware, audio, or traffic networking. Normal
+RPTL/RPTK/RPTC registration follows initialization using the effective configuration.
+
+Keep the FNE address, traffic port, peer ID, password, optional local traffic port,
+and optional transport encryption settings in the local YAML. Other operational
+settings come from the assignment. The local YAML is never overwritten. The host's
+independent identifier table is held in memory and passed through the existing
+lookup parser; no configuration or identifier-table files are written by startup.
+Local configuration runs as before when `remoteProvision` is absent or false. The
+minimal host bootstrap example is [`config.boot.example.yml`](../configs/config.boot.example.yml).
+Add local transport encryption settings when required by the FNE.
+
+Startup always requests a complete bundle on the metadata endpoint
+at traffic port plus one, using an ephemeral local socket. It makes up to three
+attempts with a 30-second timeout per attempt and fresh challenges. There is no
+persistent cache or offline fallback. Timeout, invalid assets, and all non-bundle
+statuses stop startup before operational initialization. Restart to apply changed
+configuration; live reconfiguration and host setup/calibration modes are not included.
+
+Managed configurations must enable central lookup updates. A managed host must also
+set `network.enable: true`. Existing application validation and hardware constraints
+still apply after composition. Bridge and patch already enable network lookup
+updates in their traffic clients.
+
+Bootstrap encryption accepts 64 hexadecimal characters and the legacy 32-character
+form (doubled to 64). An invalid or missing key with `encrypted: true` stops startup.
+Do not rely on the legacy traffic client's fallback to unencrypted operation when
+provisioning is enabled.
 
 ## Transport and authentication
 
@@ -24,7 +49,7 @@ are rejected. Invalid authentication and unknown peers receive no response.
 Requests and complete responses use HMAC-SHA256. The request includes a fresh
 16-byte OpenSSL random challenge and Unix timestamp. The FNE accepts at most
 60 seconds of clock skew. Responses authenticate that same challenge, identity,
-revision, status, and asset bytes. This prevents acceptance of an old response
+status and asset bytes. This prevents acceptance of an old response
 in a fresh transaction. Requests can be replayed during the clock-skew window;
 there is no server-side nonce history in version 1. Both systems need reasonably
 synchronized clocks. Password holders are trusted provisioning participants;
@@ -45,14 +70,15 @@ the server paces fragments at approximately one millisecond per fragment.
 ## Shared Network client API
 
 `Network` supports the provisioning opcode directly, in addition to the
-standalone synchronous `network::provisioning::Provisioning::fetch()` helper. Application startup still
-needs a separate integration change to invoke either API.
+standalone synchronous `network::provisioning::Provisioning::fetch()` helper. The
+host, bridge, and patch use `Provisioning::loadStartup()`, which calls `fetch()`
+and composes the configuration before their operational startup.
 
 For an explicit asynchronous transaction:
 
 1. Configure and enable the network, then call `open()` to resolve the traffic endpoint.
 2. Install `setProvisioningResponseCallback()`.
-3. Call `writeProvisioningRequest(peerType, cachedRevision, timeoutMs)`.
+3. Call `writeProvisioningRequest(peerType, timeoutMs)`.
 4. Continue calling `clock(elapsedMs)` on the same thread until completion.
 
 The request goes to traffic port plus one, using the existing socket and any
@@ -89,7 +115,7 @@ The RTP/FNE frame peer ID must equal the authenticated request peer ID. Stream
 IDs must be nonzero and are echoed in every response fragment. The response FNE
 frame peer ID is the destination peer; RTP SSRC is the responding FNE identity.
 
-Request (`68` bytes):
+Request (`64` bytes):
 
 | Offset | Length | Meaning |
 | --- | --- | --- |
@@ -98,10 +124,9 @@ Request (`68` bytes):
 | 5 | 1 | Peer type: host `1`, bridge `2`, patch `3` |
 | 6 | 2 | Reserved |
 | 8 | 4 | Peer ID |
-| 12 | 4 | Cached revision, zero requests a complete bundle |
-| 16 | 16 | Fresh random nonce |
-| 32 | 4 | Unix timestamp in seconds |
-| 36 | 32 | HMAC-SHA256 of bytes 0–35 |
+| 12 | 16 | Fresh random nonce |
+| 28 | 4 | Unix timestamp in seconds |
+| 32 | 32 | HMAC-SHA256 of bytes 0–31 |
 
 Reassembled response:
 
@@ -113,48 +138,56 @@ Reassembled response:
 | 6 | 1 | Status |
 | 7 | 1 | Reserved |
 | 8 | 4 | Peer ID |
-| 12 | 4 | Publication revision |
-| 16 | 16 | Echoed nonce |
-| 32 | 4 | Configuration YAML length, bytes |
-| 36 | 4 | Identifier-table length, bytes |
-| 40 | variable | Configuration bytes, followed by identifier-table bytes |
+| 12 | 16 | Echoed nonce |
+| 28 | 4 | Configuration YAML length, bytes |
+| 32 | 4 | Identifier-table length, bytes |
+| 36 | variable | Configuration bytes, followed by identifier-table bytes |
 | final 32 | 32 | HMAC-SHA256 of all preceding response bytes |
 
 The complete envelope cannot exceed 8 MiB, matching `PacketBuffer`'s original
 and compressed size limits. Individual assets have no terminator or filename in
 the envelope. The lengths must consume the entire response exactly.
 
-Statuses: `0` complete bundle, `1` unchanged, `2` unassigned, `3` incompatible
-peer type, `4` unavailable/corrupt publication. Non-bundle statuses contain no
-assets. Bundle and unchanged revisions must be nonzero. Unchanged is accepted
-only for the exact nonzero cached revision requested. Callers must request
-revision zero whenever they have no complete usable cached bundle.
+Statuses: `0` complete bundle, `1` unassigned, `2` incompatible executable
+profile, `3` unavailable/corrupt configuration. Non-bundle statuses contain no
+assets. Every successful request returns the current complete configuration;
+there are no revision fields or unchanged responses.
 
 ## Ownership and validation
 
 The locally owned network fields are `address`, `port`, `local`, `id`,
-`password`, `encrypted`, and `presharedKey`. Managed YAML must omit these fields.
-`network::provisioning::Provisioning::compose()` copies their locally supplied values onto a validated managed YAML
-node. Other configuration settings are centrally owned in this version.
+`password`, `encrypted`, and `presharedKey`. Managed YAML may contain these fields;
+validation accepts them, but `network::provisioning::Provisioning::compose()` removes
+all of them before applying the locally supplied values. Optional fields omitted
+from the local bootstrap remain absent and use the application's existing defaults;
+they never inherit managed connection settings. Other configuration settings are
+centrally owned in this version.
 
-Managed YAML must contain `system` and `network` mappings and explicitly set both
-`network.remoteProvision` and `network.updateLookups` to `true`. The FNE
-rejects configurations that disable either; the composition helper also enforces
-them. Existing RID/TGID distribution is unchanged by this implementation.
+Managed YAML must contain `system` and `network` mappings and explicitly set
+`network.remoteProvision: true`. Host configurations must also set
+`network.updateLookups: true`; validation and composition enforce this host option.
+Bridge and patch have no `updateLookups` YAML option: their network clients already
+enable lookup updates in code. Provisioning does not require that key for these
+peers and removes it during composition if supplied. Existing RID/TGID distribution
+is unchanged by this implementation.
 
 Hosts require a nonempty, independently assigned identifier table. Bridge and
 patch bundles must omit that asset. The table uses the existing five-column CSV
 format: identifier, base frequency in Hz, channel spacing in kHz, transmit offset
 in MHz, and bandwidth in kHz. Structural validation rejects malformed/nonfinite
 numbers, duplicate identifiers, invalid field counts, and out-of-range basic
-fields. Comments and blank lines are supported. Zero spacing retains the existing
+fields. Comments, blank lines, CRLF line endings, and the optional trailing comma used
+by `configs/iden_table.example.dat` are supported. Zero spacing retains the existing
 loader's interpretation. Identifier values are byte-sized; application-specific
 protocol restrictions remain the responsibility of the executable's validator.
 
-The host YAML must omit `system.iden_table.file`. `network::provisioning::Provisioning::compose()` takes an explicit
-locally selected identifier path and injects it. The helper never writes assets
-or accepts a remote output filename. The caller must stage the identifier table
-at that path before starting application initialization.
+The host YAML may contain `system.iden_table.file`; its managed value is ignored.
+`network::provisioning::Provisioning::compose()` takes an explicit locally selected
+identifier path and replaces the managed value with it. The helper never writes assets
+or accepts a remote output filename. File-based callers must stage the table there.
+The integrated host uses the local marker `FNE-provisioned` instead of a disk path
+and supplies the authenticated table bytes directly to its lookup instance, with
+file reloads disabled. Other callers may continue to use a real local path.
 
 These are envelope, ownership, and structural checks, not complete application
 configuration or RF validation. Existing executable checks, including network ID
@@ -167,7 +200,11 @@ Set `master.provisioning.enable` to `true` to allow provisioning requests; its
 default is `false`. Set `master.provisioning.filePath` to an existing private
 directory readable by the FNE service account. Its default is `.`, meaning the
 FNE working directory. The path alone does not enable provisioning. Restart the
-FNE after changing either setting. The FNE only reads this directory; it does not
+FNE after changing either setting. Both settings are loaded by
+`TrafficNetwork::setOptions()` and reported at startup under Provisioning Parameters.
+Provisioning request logs include the source endpoint and stream, peer-list match or
+rejection, authentication/validation failures, missing or invalid configuration,
+and response encoding/transmission results. Logs omit credentials and asset contents. The FNE only reads this directory; it does not
 create, edit, or publish configurations and exposes no publication REST endpoint.
 A later `dvmfnemgmt` implementation will maintain the files directly.
 
@@ -176,49 +213,33 @@ The layout for each managed peer is:
 ```text
 <filePath>/
     1234/
-        active                  # ASCII decimal revision plus optional newline
-        1/
-            manifest.yml
-            config.yml
-            iden_table.dat      # hosts only
-        2/
-            manifest.yml
-            config.yml
-            iden_table.dat
+        config.yml
+        iden_table.dat          # hosts only
+    1235/
+        config.yml              # bridge or patch
 ```
 
-A revision's `manifest.yml` contains these fields:
-
-| Field | Value |
-| --- | --- |
-| `version` | `1` |
-| `peerId` | Decimal peer ID matching its parent directory |
-| `revision` | Nonzero decimal revision matching its directory |
-| `peerType` | `host`, `bridge`, or `patch` |
-
+No manifest, active pointer, or revision directories are required or read.
 `config.yml` contains the managed operational YAML described in the ownership
-section. Hosts require their own `iden_table.dat`. The FNE assembles both assets
-into one authenticated response bundle. Manifest identity, type, and revision
-are checked before serving any assets. An absent `active` pointer means the peer
-is unassigned; invalid pointers, manifests, or assets fail closed.
+section. Hosts require their own `iden_table.dat`; bridge and patch directories
+must omit it. The authenticated request supplies the executable type used for
+validation. Without a manifest, the FNE does not separately bind a directory to
+a bridge or patch type; management must supply configuration for the intended
+executable. Ownership and asset validation still apply before serving a bundle.
+A missing `config.yml` means the peer is unassigned; unreadable, empty, oversized,
+or invalid assets fail closed.
 
-The external writer must finish a new revision directory before selecting it:
-write and flush the complete manifest, YAML, and identifier table; then atomically
-replace `active` with a file containing the new revision. Published revision
-directories must remain immutable. The FNE reads `active` once and pins all asset
-reads to that revision, so switching the pointer cannot mix revisions. Staging an
-incomplete directory without selecting it does not affect an existing assignment.
-
-Use a new revision when editing configuration. Retain old directories until
-in-flight readers finish. Rollback can select a retained revision, or copy its
-contents into a new revision. Any content change must use a different revision
-number so peers can reliably use unchanged responses. The FNE reloads storage
-on each request; no FNE reload or restart is needed after a revision switch.
+The FNE reads the current files on each request. Replacing them takes effect on
+the next request without an FNE reload or restart. It never writes configurations,
+creates backups, or selects historical versions. Backup revisions and restoration
+belong to the future `dvmfnemgmt` implementation, which will maintain the current
+files at these paths.
 
 Directory ownership and permissions supply storage authenticity. Configuration
 files may contain secrets; restrict directory access to the FNE and management
-accounts. File permissions, atomic replacement, synchronization between external
-writers, revision allocation, cleanup, and backups belong to the management tool.
+accounts. Writers should replace individual files atomically and coordinate YAML
+and identifier-table changes: this layout provides no atomic multi-file snapshot.
+Permissions, synchronization, backups, and cleanup belong to the management tool.
 The FNE-specific storage setting is documented in
 `configs/fne-config.example.yml`; the current `dvmcfggen` generates host
 configurations and has no FNE storage generator.
@@ -227,5 +248,8 @@ configurations and has no FNE storage generator.
 
 Provisioning tests use `[provisioning]`; existing fragmentation tests use
 `[packetbuffer]`. The loopback integration tests exercise requests without normal
-registration, complete/unchanged responses, wrong executable types, unassigned
-and unknown peers, and invalid credentials. Build with six parallel jobs.
+registration, complete responses, invalid executable profiles, unassigned
+and unknown peers, and invalid credentials. Startup tests also cover all three executable types,
+transport encryption (including legacy keys), non-bundle refusal, local ownership,
+port bounds, disabled provisioning, and independent in-memory identifier tables.
+Build with six parallel jobs.

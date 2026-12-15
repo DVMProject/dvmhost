@@ -10,6 +10,7 @@
  *
  */
 #include "Defines.h"
+#include "common/network/Provisioning.h"
 #include "common/lookups/RSSIInterpolator.h"
 #include "common/network/udp/Socket.h"
 #include "common/Log.h"
@@ -65,6 +66,7 @@ uint8_t Host::m_idleTickDelay = 5U;
 Host::Host(const std::string& confFile) :
     m_confFile(confFile),
     m_conf(),
+    m_provisionedIdenTable(),
     m_modem(nullptr),
     m_modemRemote(false),
     m_isModemDFSI(false),
@@ -190,6 +192,13 @@ int Host::run()
     }
     catch (yaml::OperationException const& e) {
         ::fatal("cannot read the configuration file - %s (%s)", m_confFile.c_str(), e.message());
+    }
+
+    // provision before logging, hardware, audio, or traffic networking consumes configuration
+    std::string provisioningError;
+    if (!network::provisioning::Provisioning::loadStartup(m_conf, network::provisioning::PeerType::HOST, m_provisionedIdenTable, provisioningError)) {
+        ::fatal("cannot provision startup configuration - %s", provisioningError.c_str());
+        return EXIT_FAILURE;
     }
 
     bool m_daemon = m_conf["daemon"].as<bool>(false);

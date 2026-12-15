@@ -46,8 +46,7 @@ bool Network::PacketHandler::provision(Network* network, uint32_t peerId, uint32
     provisioning::Bundle response;
     const provisioning::Request& request = network->m_provisioningRequest;
     if (!provisioning::Provisioning::decodeBundle(owner.get(), decodedLength, request.nonce, network->m_password, response) ||
-        response.peerId != request.peerId || response.type != request.type ||
-        (response.status == provisioning::Status::UNCHANGED && (request.revision == 0U || response.revision != request.revision))) {
+        response.peerId != request.peerId || response.type != request.type) {
         network->completeProvisioning(provisioning::Bundle(), "Invalid provisioning response");
         return true;
     }

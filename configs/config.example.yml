@@ -113,6 +113,11 @@ network:
     # Flag indicating whether DMR slot 2 traffic will be passed.
     slot2: true
 
+    # Fetch operational configuration and the identifier table from the FNE before startup.
+    #   Requires an assigned configuration. Failure stops startup; restart to load a new revision.
+    #   Retain local address, port, id, password, local, encrypted, and presharedKey settings.
+    remoteProvision: false
+
     # Flag indicating whether the local host lookup tables (RID, TGID, etc) will be updated from the network.
     updateLookups: false
     # Flag indicating whether the local host lookup tables will be saved to local files when updated from the network

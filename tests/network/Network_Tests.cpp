@@ -984,8 +984,8 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
         failure = error;
     });
 
-    const auto begin = [&](uint32_t revision, uint32_t timeoutMs) {
-        REQUIRE(network.writeProvisioningRequest(provisioning::PeerType::HOST, revision, timeoutMs));
+    const auto begin = [&](uint32_t timeoutMs) {
+        REQUIRE(network.writeProvisioningRequest(provisioning::PeerType::HOST, timeoutMs));
         REQUIRE(network.hasPendingProvisioning());
         std::string payload;
         RTPHeader rtp;
@@ -999,7 +999,6 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
         REQUIRE(provisioning::Provisioning::decodeRequest(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(),
             "provision-password", static_cast<uint32_t>(std::time(nullptr)), request));
         REQUIRE(request.peerId == peerId);
-        REQUIRE(request.revision == revision);
         return std::make_pair(request, fne.getStreamId());
     };
     const auto responseFragments = [&](const provisioning::Bundle& bundle, const provisioning::Request& request, bool tamper) {
@@ -1034,7 +1033,6 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
 
     provisioning::Bundle bundle;
     bundle.peerId = peerId;
-    bundle.revision = 7U;
     bundle.configuration = "system:\n    identity: managed\nnetwork:\n    remoteProvision: true\n    updateLookups: true\n";
     bundle.identifierTable = "0,851000000,6.25,-45,12.5\n";
     for (uint32_t i = 0U; i < 200U; ++i)
@@ -1042,7 +1040,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
 
     SECTION("full response before registration and duplicate completion")
     {
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::PATCH));
         const auto fragments = responseFragments(bundle, transaction.first, false);
         REQUIRE(fragments.size() > 1U);
@@ -1060,7 +1058,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("pre-login provisioning suppresses the normal handshake")
     {
-        begin(0U, 30000U);
+        begin(30000U);
         network.clock(11000U);
         REQUIRE(network.hasPendingProvisioning());
         REQUIRE(network.getStatusForTest() == NET_STAT_WAITING_CONNECT);
@@ -1076,8 +1074,8 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("invalid options never start a transaction")
     {
-        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST, 0U, 0U));
-        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST, 0U, 120001U));
+        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST, 0U));
+        REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST, 120001U));
         REQUIRE_FALSE(network.writeProvisioningRequest(static_cast<provisioning::PeerType>(0U)));
         network.setStatusForTest(NET_STAT_WAITING_LOGIN);
         REQUIRE_FALSE(network.writeProvisioningRequest(provisioning::PeerType::HOST));
@@ -1090,7 +1088,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
         key.fill(0x37U);
         network.setPresharedKey(key.data());
         metadata.setPresharedKey(key.data());
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
         pump();
         REQUIRE(callbacks == 1U);
@@ -1099,9 +1097,9 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("authenticated status responses")
     {
-        for (auto status : { provisioning::Status::UNCHANGED, provisioning::Status::UNASSIGNED,
+        for (auto status : { provisioning::Status::UNASSIGNED,
                  provisioning::Status::INCOMPATIBLE, provisioning::Status::UNAVAILABLE }) {
-            const auto transaction = begin(7U, 1000U);
+            const auto transaction = begin(1000U);
             bundle.status = status;
             bundle.configuration.clear();
             bundle.identifierTable.clear();
@@ -1115,7 +1113,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("metadata source and transaction stream are enforced")
     {
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         const auto fragments = responseFragments(bundle, transaction.first, false);
         send(fragments, transaction.second, trafficQueue);
         REQUIRE(callbacks == 0U);
@@ -1129,16 +1127,16 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("invalid authentication is rejected")
     {
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         send(responseFragments(bundle, transaction.first, true), transaction.second, metadataQueue);
         pump();
         REQUIRE(callbacks == 1U);
         REQUIRE_FALSE(failure.empty());
         REQUIRE_FALSE(network.hasPendingProvisioning());
     }
-    SECTION("nonce identity type and revision are checked")
+    SECTION("nonce identity and type are checked")
     {
-        const auto transaction = begin(7U, 1000U);
+        const auto transaction = begin(1000U);
         auto request = transaction.first;
         SECTION("wrong nonce")
         {
@@ -1152,13 +1150,6 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
         {
             bundle.type = provisioning::PeerType::PATCH;
         }
-        SECTION("wrong unchanged revision")
-        {
-            bundle.status = provisioning::Status::UNCHANGED;
-            bundle.revision = 8U;
-            bundle.configuration.clear();
-            bundle.identifierTable.clear();
-        }
         send(responseFragments(bundle, request, false), transaction.second, metadataQueue);
         pump();
         REQUIRE(callbacks == 1U);
@@ -1166,16 +1157,26 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("managed asset validation precedes callback success")
     {
-        const auto transaction = begin(0U, 1000U);
-        bundle.configuration += "    password: forbidden\n";
+        const auto transaction = begin(1000U);
+        bundle.configuration = "system:\n    identity: managed\nnetwork:\n    remoteProvision: true\n    updateLookups: false\n";
         send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
         pump();
         REQUIRE(callbacks == 1U);
         REQUIRE_FALSE(failure.empty());
     }
+    SECTION("managed connection settings are accepted before composition")
+    {
+        const auto transaction = begin(1000U);
+        bundle.configuration += "    password: remote-password\n";
+        send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
+        pump();
+        REQUIRE(callbacks == 1U);
+        REQUIRE(failure.empty());
+        REQUIRE(received.configuration == bundle.configuration);
+    }
     SECTION("short fragments fail without indexing")
     {
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         send({ std::vector<uint8_t>(1U, 0U) }, transaction.second, metadataQueue);
         pump();
         REQUIRE(callbacks == 1U);
@@ -1183,7 +1184,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("timeout releases partial state and allows a fresh request")
     {
-        const auto transaction = begin(0U, 10U);
+        const auto transaction = begin(10U);
         auto fragments = responseFragments(bundle, transaction.first, false);
         send({ fragments.front() }, transaction.second, metadataQueue);
         REQUIRE(callbacks == 0U);
@@ -1191,7 +1192,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
         REQUIRE(callbacks == 1U);
         REQUIRE_FALSE(failure.empty());
         REQUIRE_FALSE(network.hasPendingProvisioning());
-        const auto next = begin(0U, 1000U);
+        const auto next = begin(1000U);
         REQUIRE(next.first.nonce != transaction.first.nonce);
         REQUIRE(next.second != transaction.second);
         callbacks = 0U;
@@ -1204,7 +1205,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("close reopen and disable cancel without callbacks")
     {
-        begin(0U, 1000U);
+        begin(1000U);
         SECTION("close")
         {
             network.close();
@@ -1222,12 +1223,12 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     }
     SECTION("callback may start the next request")
     {
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         bool nextSent = false;
         network.setProvisioningResponseCallback([&](const provisioning::Bundle&, const std::string& error) {
             ++callbacks;
             REQUIRE(error.empty());
-            nextSent = network.writeProvisioningRequest(provisioning::PeerType::HOST, 7U);
+            nextSent = network.writeProvisioningRequest(provisioning::PeerType::HOST);
         });
         send(responseFragments(bundle, transaction.first, false), transaction.second, metadataQueue);
         pump();
@@ -1239,7 +1240,7 @@ TEST_CASE("Network sends and receives explicit provisioning transactions", "[net
     {
         completeHandshake(network, trafficQueue, trafficQueue, destination, destinationLength, peerId);
         REQUIRE(network.getStatusForTest() == NET_STAT_RUNNING);
-        const auto transaction = begin(0U, 1000U);
+        const auto transaction = begin(1000U);
         network.retryClock(network.retrySeconds() * 1000U);
         bool expectFailure = false;
         SECTION("fragment receipt")

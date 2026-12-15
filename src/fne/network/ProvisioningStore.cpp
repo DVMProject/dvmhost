@@ -12,8 +12,6 @@
 
 #include <cerrno>
 #include <fstream>
-#include <limits>
-#include <sstream>
 #include <sys/stat.h>
 
 using namespace network;
@@ -38,73 +36,54 @@ bool ProvisioningStore::enabled() const
     return m_enabled;
 }
 
-/* Load the active immutable configuration and assets for a peer. */
+/* Load configuration and assets directly from a peer directory. */
 
-bool ProvisioningStore::load(uint32_t peerId, provisioning::Bundle& bundle, std::string& error) const
+bool ProvisioningStore::load(uint32_t peerId, provisioning::PeerType type, provisioning::Bundle& bundle, std::string& error) const
 {
     error.clear();
 
     // check if provisioning is enabled and the peer ID is valid
     if (!enabled() || peerId == 0U || peerId > 999999999U) {
-        error = "Provisioning is disabled or peer identity is invalid";
+        error = "provisioning is disabled or peer identity is invalid";
         return false;
     }
 
     // check if the provisioning storage directory exists and is accessible
     struct stat directory {};
     if (stat(m_filePath.c_str(), &directory) != 0 || (directory.st_mode & S_IFDIR) == 0) {
-        error = "Provisioning storage directory is unavailable";
+        error = "provisioning storage directory is unavailable";
         return false;
     }
 
-    // construct the path to the peer-specific provisioning directory and read the active revision pointer
     const std::string peerPath = m_filePath + "/" + std::to_string(peerId);
-    uint32_t revision = 0U;
-    if (!readRevision(peerPath + "/active", revision, error) || revision == 0U)
+    const std::string configurationPath = peerPath + "/config.yml";
+    struct stat configurationInfo {};
+    if (stat(configurationPath.c_str(), &configurationInfo) != 0) {
+        if (errno != ENOENT)
+            error = "cannot inspect provisioning configuration";
+
         return false;
+    }
 
-    const std::string revisionPath = peerPath + "/" + std::to_string(revision);
-
-    // read and validate the provisioning manifest for the selected revision
-    std::string manifestText;
     provisioning::Bundle candidate;
     candidate.peerId = peerId;
-    candidate.revision = revision;
+    candidate.type = type;
 
-    try {
-        yaml::Node manifest;
-
-        // read and parse the manifest YAML file
-        if (!readFile(revisionPath + "/manifest.yml", 4096U, manifestText) || !yaml::Parse(manifest, manifestText) || !manifest.isMap() ||
-            manifest["version"].as<std::string>("") != "1" || manifest["peerId"].as<std::string>("") != std::to_string(peerId) ||
-            manifest["revision"].as<std::string>("") != std::to_string(revision)) {
-            error = "Invalid provisioning manifest";
-            return false;
-        }
-
-        // determine the peer type from the manifest and set it in the candidate bundle
-        const std::string type = manifest["peerType"].as<std::string>("");
-        if (type == "host")
-            candidate.type = provisioning::PeerType::HOST;
-        else if (type == "bridge")
-            candidate.type = provisioning::PeerType::BRIDGE;
-        else if (type == "patch")
-            candidate.type = provisioning::PeerType::PATCH;
-        else {
-            error = "Unsupported provisioning peer type";
-            return false;
-        }
-    }
-    catch (const std::exception&) {
-        error = "Invalid provisioning manifest";
+    const size_t assetLimit = provisioning::MAX_BUNDLE_SIZE - provisioning::BUNDLE_HEADER_SIZE - 32U;
+    if (!readFile(configurationPath, assetLimit, candidate.configuration)) {
+        error = "cannot read provisioning configuration";
         return false;
     }
 
-    // read the configuration and identifier table assets for the candidate bundle
-    const size_t assetLimit = provisioning::MAX_BUNDLE_SIZE - provisioning::BUNDLE_HEADER_SIZE - 32U;
-    if (!readFile(revisionPath + "/config.yml", assetLimit, candidate.configuration) ||
-        (candidate.type == provisioning::PeerType::HOST && !readFile(revisionPath + "/iden_table.dat", assetLimit - candidate.configuration.size(), candidate.identifierTable))) {
-        error = "Cannot read provisioning assets";
+    const std::string identifierPath = peerPath + "/iden_table.dat";
+    struct stat identifierInfo {};
+    if (stat(identifierPath.c_str(), &identifierInfo) == 0) {
+        if (!readFile(identifierPath, assetLimit - candidate.configuration.size(), candidate.identifierTable)) {
+            error = "cannot read provisioning identifier table";
+            return false;
+        }
+    } else if (errno != ENOENT || type == provisioning::PeerType::HOST) {
+        error = "cannot read provisioning identifier table";
         return false;
     }
 
@@ -139,46 +118,6 @@ bool ProvisioningStore::readFile(const std::string& filePath, size_t maximum, st
         return false;
 
     contents = std::move(candidate);
-
-    return true;
-}
-
-/* Read an atomically published numeric active revision pointer. */
-
-bool ProvisioningStore::readRevision(const std::string& filePath, uint32_t& revision, std::string& error)
-{
-    struct stat info {};
-    if (stat(filePath.c_str(), &info) != 0) {
-        if (errno == ENOENT) {
-            revision = 0U;
-            return true;
-        }
-        error = "Cannot inspect active provisioning revision";
-        return false;
-    }
-
-    // read the contents of the active revision file into a string
-    std::string contents;
-    if (!readFile(filePath, 11U, contents)) {
-        error = "Invalid active provisioning revision";
-        return false;
-    }
-
-    std::istringstream stream(contents);
-    uint64_t value = 0U;
-    stream >> value;
-    if (!stream || value == 0U || value > std::numeric_limits<uint32_t>::max()) {
-        error = "Invalid active provisioning revision";
-        return false;
-    }
-
-    stream >> std::ws;
-    if (!stream.eof()) {
-        error = "Invalid active provisioning revision";
-        return false;
-    }
-
-    revision = static_cast<uint32_t>(value);
 
     return true;
 }

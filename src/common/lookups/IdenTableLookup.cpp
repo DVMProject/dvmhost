@@ -17,6 +17,7 @@ using namespace lookups;
 #include <string>
 #include <vector>
 #include <fstream>
+#include <sstream>
 
 // ---------------------------------------------------------------------------
 //  Static Class Members
@@ -30,7 +31,17 @@ std::mutex IdenTableLookup::s_mutex;
 
 /* Initializes a new instance of the IdenTableLookup class. */
 
-IdenTableLookup::IdenTableLookup(const std::string& filename, uint32_t reloadTime) : LookupTable(filename, reloadTime)
+IdenTableLookup::IdenTableLookup(const std::string& filename, uint32_t reloadTime) :
+    IdenTableLookup(filename, reloadTime, "")
+{
+    /* stub */
+}
+
+/* Initializes an instance with immutable identifier-table bytes. */
+
+IdenTableLookup::IdenTableLookup(const std::string& filename, uint32_t reloadTime, const std::string& contents) :
+    LookupTable(filename, reloadTime),
+    m_contents(contents)
 {
     /* stub */
 }
@@ -90,12 +101,15 @@ std::vector<IdenTable> IdenTableLookup::list()
 
 bool IdenTableLookup::load()
 {
-    if (m_filename.empty()) {
+    if (m_filename.empty() && m_contents.empty()) {
         return false;
     }
 
-    std::ifstream file (m_filename, std::ifstream::in);
-    if (file.fail()) {
+    std::ifstream file;
+    std::istringstream contents(m_contents);
+    if (m_contents.empty())
+        file.open(m_filename, std::ifstream::in);
+    if (m_contents.empty() && file.fail()) {
         LogError(LOG_HOST, "Cannot open the identity table lookup file - %s", m_filename.c_str());
         return false;
     }
@@ -107,7 +121,8 @@ bool IdenTableLookup::load()
 
     // read lines from file
     std::string line;
-    while (std::getline(file, line)) {
+    std::istream& input = m_contents.empty() ? static_cast<std::istream&>(file) : contents;
+    while (std::getline(input, line)) {
         if (line.length() > 0) {
             if (line.at(0) == '#')
                 continue;

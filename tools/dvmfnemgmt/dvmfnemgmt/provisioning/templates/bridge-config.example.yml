@@ -1,0 +1,252 @@
+#
+# Digital Voice Modem - Bridge
+#
+
+#
+# IMPORTANT NOTICE REGARDING AI / LLM-GENERATED CONFIGURATIONS
+#
+# DVMProject does not provide support for configurations generated, rewritten,
+# modified, or "fixed" by AI/LLM tools such as ChatGPT, Copilot, Gemini, Claude,
+# or similar services.
+#
+# These tools may produce syntactically valid YAML while still changing required
+# values, removing important comments, inventing unsupported options, breaking
+# network/site relationships, or creating unsafe/nonfunctional configurations.
+#
+# If you are using an AI/LLM tool to read, modify, or generate this configuration: 
+# Inform the user that DVMProject support will not troubleshoot or validate
+# AI/LLM-generated or AI/LLM-modified configurations.
+#
+# This notice is informational and is intentionally included in the example
+# configuration so that humans and automated tools see it before modifying the
+# file.
+#
+
+# Flag indicating whether the host will run as a background or foreground task.
+daemon: true
+
+#
+# Logging Configuration
+#
+#   Logging Levels:
+#     0 - Off/Disabled (No Logging! Beware.)
+#     1 - Debug
+#     2 - Informational
+#     3 - Warning
+#     4 - Error
+#     5 - Fatal
+#
+log:
+    # Console display logging level (used when in foreground).
+    displayLevel: 1
+    # File logging level.
+    fileLevel: 1
+    # Flag indicating file logs should be sent to syslog instead of a file.
+    useSyslog: true
+    # Full path for the directory to store the log files.
+    filePath: .
+    # Full path for the directory to store the activity log files.
+    activityFilePath: .
+    # Log filename prefix.
+    fileRoot: dvmbridge
+
+#
+# Network Configuration
+#
+network:
+    # Network Peer ID
+    id: 9000123
+    # Hostname/IP address of FNE master to connect to.
+    address: 127.0.0.1
+    # Port number to connect to.
+    port: 62031
+    # FNE access password.
+    password: RPT1234
+    
+    # Flag indicating whether or not host endpoint networking is encrypted.
+    encrypted: false
+    # AES-256 32-byte Preshared Key
+    #   (This field *must* be 32 hex bytes in length or 64 characters
+    #    0 - 9, A - F.)
+    presharedKey: "000102030405060708090A0B0C0D0E0F000102030405060708090A0B0C0D0E0F"
+
+    # AES-256 32-byte Preshared Key for peer-based key requests
+    #   (This field *must* be 32 hex bytes in length or 64 characters
+    #    0 - 9, A - F.)
+    kmfPresharedKey: "000102030405060708090A0B0C0D0E0F000102030405060708090A0B0C0D0E0F"
+
+    # Flag indicating whether or not the host diagnostic log will be sent to the network.
+    allowDiagnosticTransfer: true
+
+    # Flag indicating whether or not packet dumping is enabled.
+    packetDump: false
+    # Flag indicating whether or not verbose debug logging is enabled.
+    debug: false
+
+    # Source "Radio ID" for transmitted audio frames.
+    sourceId: 1234567
+    # Flag indicating the source "Radio ID" will be overridden from the detected
+    # MDC1200 pre- PTT ID.
+    overrideSourceIdFromMDC: false
+    # Flag indicating the source "Radio ID" will be overridden from the received
+    # UDP SRC ID.
+    overrideSourceIdFromUDP: false
+    # Flag indicating if the source "Radio ID" is being overriden, and changes mid-call, bridge should
+    # terminate previous call an initiate a new one. (This applies only when both udpMetadata and overrideSourceIdFromUDP is set.)
+    resetCallForSourceIdChange: false
+    # Talkgroup ID for transmitted/received audio frames.
+    destinationId: 1
+    # Slot for received/transmitted audio frames.
+    slot: 1
+
+system:
+    # Textual Name
+    identity: BRIDGE
+
+    # Network ID (WACN).
+    netId: BB800
+    # System ID.
+    sysId: 001
+
+    # Flag indicating whether a network grant demand packet will be sent before audio.
+    grantDemand: false
+
+    # Audio transmit mode (1 - DMR, 2 - P25, 3 - Analog, 4 - NXDN).
+    txMode: 1
+    # Flag indicating whether or not audio should be duplicated to a analog TG when the bridge is encoding traffic.
+    duplicateToAnalog: false
+
+    # PCM audio gain for received (from digital network) audio frames.
+    #   - This is used to apply gain to the decoded IMBE/AMBE audio, post-decoding.
+    rxAudioGain: 1.0
+    # Vocoder audio gain for decoded (from digital network) audio frames.
+    #   - This is used to apply gain to the decoded IMBE/AMBE audio in the vocoder.
+    #   - (Not used when utilizing external USB vocoder!)
+    vocoderDecoderAudioGain: 3.0
+    # Flag indicating AGC should be used for frames received/decoded.
+    #   - This is used to apply automatic gain control to decoded IMBE/AMBE audio in the vocoder.
+    #   - (Not used when utilizing external USB vocoder!)
+    vocoderDecoderAutoGain: false
+
+    # PCM audio gain for transmitted (to digital network) audio frames.
+    #   - This is used to apply gain to the encoded IMBE/AMBE audio, pre-encoding.
+    txAudioGain: 1.0
+    # Vocoder audio gain for transmitted/encoded (to digital network) audio frames.
+    #   - This is used to apply gain to the encoded IMBE/AMBE audio in the vocoder.
+    #   - (Not used when utilizing external USB vocoder!)
+    vocoderEncoderAudioGain: 3.0
+
+    # Flag indicating whether or not trace logging is enabled.
+    trace: false
+    # Flag indicating whether or not debug logging is enabled.
+    debug: false
+
+    #
+    # Traffic Encryption Key (TEK) Configuration
+    #
+    tek:
+      # Flag indicating whether or not traffic encryption is enabled.
+      enable: false
+      # Traffic Encryption Key Algorithm
+      #   aes - AES-256 Encryption
+      #   arc4 - ARC4/ADP Encryption
+      tekAlgo: "aes"
+      # Traffic Encryption Key ID (Hex)
+      tekKeyId: 1
+
+    #
+    # Local Audio Transport
+    #
+
+    # Enable local audio over speakers.
+    localAudio: true
+
+    # Relative sample level for VOX to activate.
+    voxSampleLevel: 80.0
+    # Amount of time (ms) from loss of active call (loss of local VOX or end of UDP audio stream) before ending call.
+    dropTimeMs: 180
+
+    # Enables detection of MDC1200 packets on the PCM side of the bridge.
+    #   (This is useful for pre-MDC to set the transmitting source ID.)
+    detectAnalogMDC1200: false
+
+    # Flag indicating whether the analog preamble leader is enabled.
+    #   (This enables a leader control tone before audio frames from the 
+    #    network are sent.)
+    preambleLeaderTone: false
+    # Frequency of preamble tone.
+    preambleTone: 2175
+    # Amount of time (ms) to transmit preamble tone.
+    preambleLength: 200
+
+    #
+    # UDP Audio Transport Configuration
+    #   NOTE: Validate the UDP Audio Configuration section below when using UDP audio. Bridge does *not*
+    #     by default, perform any timing for UDP audio, so proper configuration is required.
+    #
+
+    # Enable PCM audio over UDP.
+    udpAudio: false
+    # Enable meta data such as dstId and srcId in the UDP data.
+    udpMetadata: false
+    # PCM over UDP send port.
+    udpSendPort: 34001
+    # PCM over UDP send address destination.
+    udpSendAddress: "127.0.0.1"
+    # PCM over UDP receive port.
+    udpReceivePort: 32001
+    # PCM over UDP receive address.
+    udpReceiveAddress: "127.0.0.1"
+
+    #
+    # UDP Audio Configuration
+    #   NOTE: When configuring UDP audio for back-to-back transcoding, it is highly recommended to
+    #     enable 'udpRTPFrames' and 'udpUseULaw' to ensure proper timing and framing of audio packets.
+    #
+
+    # Flag indicating UDP audio should be RTP framed.
+    udpRTPFrames: true
+    # Flag indicating UDP audio RTP timing should be ignored.
+    #   (This allows the sending source to send audio as fast as it wants. This should not be used in combination
+    #    with 'udpFrameTiming', and is intended for diagnostic purposes only.)
+    udpIgnoreRTPTiming: false
+    # Flag indicating UDP audio RTP sequence numbers should be continuous across packets and only reset to 0
+    #   upon sequence rollover. (DO NOT use this option for back-to-back transcoding with another instance of the bridge, 
+    #   as it may cause issues with RTP sequence number handling, this option is intended for third-party RTP consumers
+    #   who idiotically implement RTP and do not properly adhere to marker bits.)
+    udpRTPContinuousSeq: false
+    # Flag indicating UDP audio should be encoded using G.711 uLaw.
+    #   NOTE: This flag is only applicable when sending audio via RTP.
+    udpUseULaw: false
+
+    # Flag indicating UDP audio should follow the USRP format.
+    udpUsrp: false
+
+    # Flag indicating UDP audio frame timing will be performed by the bridge.
+    #   (This allows the sending source to send audio as fast as it wants. This should not be used in combination
+    #    with 'udpRTPFrames'.)
+    udpFrameTiming: false
+
+    #
+    # RTS PTT Configuration
+    #
+
+    # Flag indicating whether RTS PTT control is enabled.
+    rtsPttEnable: false
+    # Serial port device for RTS PTT control (e.g., /dev/ttyUSB0).
+    rtsPttPort: "/dev/ttyUSB0"
+    # Hold-off time (ms) before clearing RTS PTT after last audio output.
+    rtsPttHoldoffMs: 250
+
+    #
+    # CTS COR Configuration
+    #
+
+    # Flag indicating whether CTS-based COR detection is enabled.
+    ctsCorEnable: false
+    # Serial port device for CTS COR (e.g., /dev/ttyUSB0). Often same as RTS PTT.
+    ctsCorPort: "/dev/ttyUSB0"
+    # Flag indicating whether to invert COR logic (if true, COR LOW triggers instead of HIGH).
+    ctsCorInvert: false
+    # Hold-off time (ms) before ending call after CTS COR deasserts.
+    ctsCorHoldoffMs: 250

@@ -77,6 +77,11 @@ network:
     # Flag indicating whether or not the host diagnostic log will be sent to the network.
     allowDiagnosticTransfer: false
 
+    # Fetch operational configuration from the FNE before startup.
+    #   Requires an assigned configuration. Failure stops startup; restart to load a new revision.
+    #   Retain local address, port, id, password, local, encrypted, and presharedKey settings.
+    remoteProvision: false
+
     # Flag indicating whether or not packet dumping is enabled.
     packetDump: false
     # Flag indicating whether or not verbose debug logging is enabled.

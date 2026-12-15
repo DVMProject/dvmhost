@@ -170,6 +170,7 @@ TrafficNetwork::TrafficNetwork(HostFNE* host, const std::string& address, uint16
     m_jitterBufferEnabled(false),
     m_jitterMaxSize(4U),
     m_jitterMaxWait(40000U),
+    m_provisioningStore(".", false),
     m_threadPool(workerCnt, "fne"),
     m_metadataUpdateThreadPool(workerCnt / 2U, "mupdt"),
     m_healthDataPlaneEpoch(0U),
@@ -311,6 +312,11 @@ void TrafficNetwork::setOptions(yaml::Node& conf, bool printOptions)
         m_jitterMaxWait = MIN_JITTER_MAX_WAIT;
     if (m_jitterMaxWait > MAX_JITTER_MAX_WAIT)
         m_jitterMaxWait = MAX_JITTER_MAX_WAIT;
+
+    // provisioning configuration
+    yaml::Node provisioningConf = conf["provisioning"];
+    const std::string provisioningPath = provisioningConf["filePath"].as<std::string>(".");
+    m_provisioningStore = ProvisioningStore(provisioningPath, provisioningConf["enable"].as<bool>(false));
 
     // Spanning tree configuration
     m_enableSpanningTree = conf["enableSpanningTree"].as<bool>(true);
@@ -598,6 +604,10 @@ void TrafficNetwork::setOptions(yaml::Node& conf, bool printOptions)
             LogInfo("    Global Jitter Buffer Default Max Size: %u frames", m_jitterMaxSize);
             LogInfo("    Global Jitter Buffer Default Max Wait: %u microseconds", m_jitterMaxWait);
         }
+
+        LogInfo("Provisioning Parameters");
+        LogInfo("    Provisioning Enabled: %s", m_provisioningStore.enabled() ? "yes" : "no");
+        LogInfo("    Provisioning File Path: %s", provisioningPath.c_str());
 
         LogInfo("Spanning Tree Parameters");
         LogInfo("    Enable Peer Spanning Tree: %s", m_enableSpanningTree ? "yes" : "no");

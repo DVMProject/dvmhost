@@ -1,0 +1,742 @@
+{% macro field(label, model, type="text", attrs="", hint="") %}
+    <label class="text-xs font-medium"{% if hint %} title="{{ hint }}"{% endif %}>
+        {{ label }}
+        <input x-model{{ '.number' if type == 'number' else '' }}="provisioning.{{ model }}" type="{{ type }}" {{ attrs }} class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+        {% if hint %}<span class="mt-1 block text-[11px] font-normal leading-snug text-muted-foreground">{{ hint }}</span>{% endif %}
+    </label>
+{% endmacro %}
+{% macro flag(label, model, hint="") %}
+    <label class="flex min-h-9 items-center gap-2 rounded-md border border-transparent px-2 text-sm hover:bg-muted/40"{% if hint %} title="{{ hint }}"{% endif %}>
+        <input type="checkbox" x-model="provisioning.{{ model }}" class="h-4 w-4 shrink-0">
+        <span>{{ label }}</span>
+        {% if hint %}<span class="ml-auto cursor-help text-xs text-muted-foreground" aria-label="{{ hint }}">?</span>{% endif %}
+    </label>
+{% endmacro %}
+{% macro password_field(label, model, visibility, classes="") %}
+    <label class="text-xs font-medium {{ classes }}">
+        {{ label }}
+        <span class="relative mt-1 block">
+            <input x-model="provisioning.{{ model }}" :type="{{ visibility }}?'text':'password'"
+                autocomplete="new-password" class="h-9 w-full rounded-md border bg-background px-3 pr-10">
+            <button type="button" @click="{{ visibility }}=!{{ visibility }}"
+                class="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground hover:text-foreground"
+                :aria-label="{{ visibility }}?'Hide {{ label }}':'Show {{ label }}'"
+                :title="{{ visibility }}?'Hide password':'Show password'">
+                <svg x-show="!{{ visibility }}" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12 18 18.75 12 18.75 2.25 12 2.25 12Z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg x-show="{{ visibility }}" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m3 3 18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 4.4A10.8 10.8 0 0 1 12 4.2c6 0 9.75 7.8 9.75 7.8a18 18 0 0 1-2.1 3.1M6.2 6.2C3.7 8 2.25 12 2.25 12S6 19.8 12 19.8a9.7 9.7 0 0 0 3.8-.8"></path>
+                </svg>
+            </button>
+        </span>
+    </label>
+{% endmacro %}
+{% macro hex_field(label, model, digits, hint) %}
+    <label class="text-xs font-medium">
+        {{ label }} <span class="font-normal text-muted-foreground">(hex)</span>
+        <input x-model="provisioning.{{ model }}" type="text" inputmode="text" autocomplete="off"
+            pattern="[0-9A-Fa-f]{1,{{ digits }}}" maxlength="{{ digits }}"
+            @input="provisioning.{{ model }}=$event.target.value.toUpperCase().replace(/[^0-9A-F]/g,'').slice(0,{{ digits }})"
+            class="mt-1 h-9 w-full rounded-md border bg-background px-3 font-mono uppercase">
+        <span class="mt-1 block text-[11px] font-normal text-muted-foreground">{{ hint }}</span>
+    </label>
+{% endmacro %}
+<div x-show="showProvisioning" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm" @keydown.escape.window="closeProvisioning()" style="display:none">
+    <div class="w-full max-w-5xl rounded-2xl border bg-card shadow-2xl" @click.stop>
+        <header class="flex items-center justify-between border-b px-6 py-4">
+            <div>
+                <h3 class="font-semibold">
+                    Starter Provisioning Configuration
+                </h3>
+                <p class="text-xs text-muted-foreground">
+                    Create a documented starter configuration for this peer.
+                </p>
+            </div>
+            <button type="button" @click="closeProvisioning()">
+                &#10005;
+            </button>
+        </header>
+        <nav class="border-b px-4 py-3 sm:px-6" aria-label="Provisioning steps">
+            <ol class="flex min-w-max items-start overflow-x-auto pb-1">
+                <template x-for="step in [
+                    {number:1,label:'Type'},
+                    {number:2,label:'Peers'},
+                    {number:3,label:'Logging'},
+                    {number:4,label:'Network'},
+                    {number:5,label:provisioning.configuration_type==='bridge'?'Routing':'Channels'},
+                    {number:6,label:provisioning.configuration_type==='bridge'?'Audio':'Protocols'},
+                    {number:7,label:provisioning.configuration_type==='bridge'?'Options':'Site'},
+                    {number:8,label:'Review'}
+                ]">
+                    <li class="flex items-start" :class="step.number<8?'flex-1':''">
+                        <button type="button" @click="goToProvisioningStep(step.number)" :disabled="provisioningBusy"
+                            class="group flex min-w-20 flex-col items-center gap-1 text-center"
+                            :aria-current="provisioningStep===step.number?'step':null">
+                            <span class="flex items-center">
+                                <span class="flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-semibold transition-colors"
+                                    :class="provisioningStep===step.number?'border-primary bg-primary text-primary-foreground':(provisioningStep>step.number?'border-primary bg-primary/15 text-primary':'border-muted-foreground/40 bg-background text-muted-foreground group-hover:border-primary/70')"
+                                    x-text="step.number"></span>
+                            </span>
+                            <span class="whitespace-nowrap text-[11px] font-medium"
+                                :class="provisioningStep===step.number?'text-primary':'text-muted-foreground group-hover:text-foreground'"
+                                x-text="step.label"></span>
+                        </button>
+                        <span x-show="step.number<8" class="mt-4 h-0.5 min-w-5 flex-1"
+                            :class="provisioningStep>step.number?'bg-primary':'bg-border'"></span>
+                    </li>
+                </template>
+            </ol>
+        </nav>
+        <div class="max-h-[calc(100dvh-12rem)] overflow-y-auto p-6">
+            <section x-show="provisioningStep===1" class="space-y-4">
+                <h4 class="font-medium">
+                    Configuration type
+                </h4>
+                <div class="grid gap-3 sm:grid-cols-3">
+                    <template x-for="choice in [
+                        {id:'single', name:'Single Host', hint:'One conventional or enhanced host for a repeater or hotspot.'},
+                        {id:'trunked', name:'Trunked Host', hint:'A control channel and one or more voice-channel host configurations.'},
+                        {id:'bridge', name:'Bridge', hint:'An audio and signaling bridge connected to the selected FNE peer.'}
+                    ]">
+                        <button type="button" @click="provisioning.configuration_type=choice.id"
+                            :class="provisioning.configuration_type===choice.id?'border-primary bg-primary/10 ring-1 ring-primary/30':'border-input hover:bg-muted/40'"
+                            class="min-h-28 rounded-lg border p-4 text-left transition-colors">
+                            <span class="block font-medium" x-text="choice.name"></span>
+                            <span class="mt-2 block text-xs font-normal leading-relaxed text-muted-foreground" x-text="choice.hint"></span>
+                        </button>
+                    </template>
+                </div>
+                <label x-show="provisioning.configuration_type==='single'" class="text-xs font-medium">
+                    Template
+                    <select x-model="provisioning.single_template" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                        <option value="conventional">
+                            Conventional
+                        </option>
+                        <option value="enhanced">
+                            Enhanced
+                        </option>
+                    </select>
+                </label>
+                <div x-show="provisioning.configuration_type==='trunked'" class="grid gap-3 sm:grid-cols-2">
+                    <label class="text-xs font-medium">
+                        Protocol
+                        <select x-model="provisioning.trunking_protocol" @change="enforceDfsiProtocol()" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                            <option value="p25">
+                                P25
+                            </option>
+                            <option value="dmr" :disabled="usesDfsi()">
+                                DMR
+                            </option>
+                        </select>
+                    </label>
+                    {{ field("Voice channels", "voice_channel_count", "number", "min=1 max=32 @change=syncVoicePeerSelections()") }}
+                </div>
+            </section>
+            <section x-show="provisioningStep===2" class="space-y-4">
+                <h4 class="font-medium">
+                    Peer and FNE assignment
+                </h4>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    {{ field("Peer ID", "peer_id", "number", "min=1", "Network peer ID for this host.") }}
+                    {{ field("Identity", "identity", "text", "", "Textual name reported by the host.") }}
+                    {{ field("FNE address", "fne_address", "text", "", "Hostname or IP address of the FNE master.") }}
+                    {{ field("FNE port", "fne_port", "number", "min=1 max=65535", "FNE master port to connect to.") }}
+                    {{ password_field("FNE password", "fne_password", "showFnePassword", "sm:col-span-2") }}
+                </div>
+                <div x-show="provisioning.configuration_type==='trunked'" class="rounded-lg border p-4">
+                    <h5 class="mb-3 font-medium">
+                        Voice-channel peers
+                    </h5>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <template x-for="(_,i) in voicePeerIds">
+                            <fieldset class="rounded-md border p-3">
+                                <legend class="px-1 text-xs font-semibold">Voice channel <span x-text="i+1"></span></legend>
+                                <label class="text-xs font-medium">
+                                    Peer
+                                    <select x-model.number="voicePeerIds[i]" @change="updateVoicePeerSelection(i)"
+                                        class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                        <option value="0">Select peer</option>
+                                        <template x-for="peer in availableProvisioningPeers.filter(p=>p.id!==Number(provisioning.peer_id))">
+                                            <option :value="peer.id" x-text="peer.id+' — '+peer.name"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label class="mt-3 block text-xs font-medium">
+                                    FNE password
+                                    <span class="relative mt-1 block">
+                                        <input x-model="voicePeerPasswords[i]" :type="showVoicePeerPasswords[i]?'text':'password'"
+                                            autocomplete="new-password" class="h-9 w-full rounded-md border bg-background px-3 pr-10">
+                                        <button type="button" @click="showVoicePeerPasswords[i]=!showVoicePeerPasswords[i]"
+                                            class="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground hover:text-foreground"
+                                            :title="showVoicePeerPasswords[i]?'Hide password':'Show password'">
+                                            <span class="sr-only" x-text="showVoicePeerPasswords[i]?'Hide password':'Show password'"></span>
+                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path x-show="!showVoicePeerPasswords[i]" stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12 18 18.75 12 18.75 2.25 12 2.25 12Z"></path>
+                                                <circle x-show="!showVoicePeerPasswords[i]" cx="12" cy="12" r="3"></circle>
+                                                <path x-show="showVoicePeerPasswords[i]" stroke-linecap="round" stroke-linejoin="round" d="m3 3 18 18M6.2 6.2C3.7 8 2.25 12 2.25 12S6 19.8 12 19.8a9.7 9.7 0 0 0 3.8-.8"></path>
+                                            </svg>
+                                        </button>
+                                    </span>
+                                </label>
+                            </fieldset>
+                        </template>
+                    </div>
+                </div>
+            </section>
+            <section x-show="provisioningStep===3" class="space-y-4">
+                <h4 class="font-medium">
+                    Logging and network behavior
+                </h4>
+                <div class="rounded-lg border p-4">
+                    <h5 class="mb-3 font-medium">Logging configuration</h5>
+                    <p class="mb-3 text-xs text-muted-foreground">Logging levels: 0 off, 1 debug, 2 informational, 3 warning, 4 error, and 5 fatal.</p>
+                    <div class="grid gap-3 sm:grid-cols-3">
+                        {{ field("Display level", "display_level", "number", "min=0 max=5") }}
+                        {{ field("File level", "file_level", "number", "min=0 max=5") }}
+                        {{ field("Log root", "log_root") }}
+                        {{ field("Log path", "log_path") }}
+                        {{ field("Activity-log path", "activity_log_path") }}
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-4">
+                        {{ flag("Syslog", "use_syslog") }}
+                        {{ flag("Disable non-authoritative logging", "disable_non_authoritative") }}
+                    </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                    <h5 class="mb-1 font-medium">Network lookup and transfer settings</h5>
+                    <p class="mb-3 text-xs text-muted-foreground">Choose which lookup data and status information this host exchanges with the FNE.</p>
+                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <span x-show="provisioning.configuration_type!=='bridge'" class="contents">
+                            {{ flag("Update lookups", "update_lookups", "Update local RID, TGID, and other lookup tables from the network.") }}
+                            {{ flag("Save lookups", "save_lookups", "Save network-updated lookup tables to local files for disconnected operation.") }}
+                            {{ flag("Activity transfer", "allow_activity_transfer", "Send the host activity log to the network.") }}
+                            {{ flag("Status transfer", "allow_status_transfer", "Send host status to the network.") }}
+                        </span>
+                        {{ flag("Diagnostic transfer", "allow_diagnostic_transfer", "Send the host diagnostic log to the network.") }}
+                        <span x-show="provisioning.configuration_type==='bridge'">
+                            {{ flag("Packet dump", "packet_dump") }}
+                        </span>
+                    </div>
+                </div>
+            </section>
+            <section x-show="provisioningStep===4" class="space-y-4">
+                <div class="rounded-lg border p-4">
+                    <h4 class="mb-3 font-medium">
+                        Network security
+                    </h4>
+                    {{ flag("Encrypted connection", "network_encrypted", "Encrypt the host endpoint network connection.") }}
+                    <div class="mt-3 space-y-3">
+                        <div x-show="provisioning.network_encrypted" class="w-full">
+                            {{ field("Preshared key", "preshared_key", "text", "maxlength=64", "AES-256 key for endpoint encryption: exactly 64 hexadecimal characters.") }}
+                        </div>
+                        <div class="w-full">
+                            {{ field("KMF preshared key", "kmf_preshared_key", "text", "maxlength=64", "AES-256 key used for peer-based key requests: exactly 64 hexadecimal characters.") }}
+                        </div>
+                    </div>
+                </div>
+                <template x-if="provisioning.configuration_type!=='bridge'">
+                    <div class="space-y-4">
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">
+                                RPC configuration
+                            </h4>
+                            <p class="mb-3 text-xs text-muted-foreground">RPC listens on the selected interface; use 0.0.0.0 to listen on all interfaces. Trunked voice-channel ports increment from the base port.</p>
+                            <div class="grid gap-3 sm:grid-cols-3">
+                                {{ field("RPC address", "rpc_address") }}
+                                {{ field("RPC base port", "rpc_base_port", "number", "min=1 max=65535") }}
+                                {{ password_field("RPC password", "rpc_password", "showRpcPassword") }}
+                            </div>
+                        </div>
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">REST API configuration</h4>
+                            <p class="mb-3 text-xs text-muted-foreground">REST listens on the selected network interface. Trunked voice-channel ports increment from the base port.</p>
+                            <div class="mb-3 max-w-xs">{{ flag("Enable REST API", "rest_enabled") }}</div>
+                            <div x-show="provisioning.rest_enabled" class="grid gap-3 sm:grid-cols-3">
+                                {{ field("REST address", "rest_address") }}
+                                {{ field("REST base port", "rest_base_port", "number") }}
+                                {{ password_field("REST password", "rest_password", "showRestPassword") }}
+                            </div>
+                        </div>
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-1 font-medium">Radio ID and talkgroup configuration</h4>
+                            <p class="mb-4 text-xs text-muted-foreground">Lookup intervals are in minutes; use 0 for FNE-pushed lookup data.</p>
+                            <div class="grid gap-4 lg:grid-cols-2">
+                                <fieldset class="rounded-md border p-3">
+                                    <legend class="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Radio IDs</legend>
+                                    <div class="grid gap-3 sm:grid-cols-2">
+                                        <div class="sm:col-span-2">{{ field("ACL file", "radio_id_file") }}</div>
+                                        {{ field("Update interval", "radio_id_time", "number", "min=0") }}
+                                        <div class="self-end">{{ flag("Enforce ACL", "radio_id_acl") }}</div>
+                                    </div>
+                                </fieldset>
+                                <fieldset class="rounded-md border p-3">
+                                    <legend class="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Talkgroups</legend>
+                                    <div class="grid gap-3 sm:grid-cols-2">
+                                        <div class="sm:col-span-2">{{ field("Rules file", "talkgroup_id_file") }}</div>
+                                        {{ field("Update interval", "talkgroup_id_time", "number", "min=0") }}
+                                        <div class="self-end">{{ flag("Enforce ACL", "talkgroup_id_acl") }}</div>
+                                    </div>
+                                </fieldset>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+                <template x-if="provisioning.configuration_type==='bridge'">
+                    <div>
+                        <div class="rounded-lg border p-4">
+                            <div class="flex gap-4">
+                                {{ flag("Trace", "trace", "Enable trace logging.") }}
+                                {{ flag("Debug", "debug", "Enable verbose debug logging.") }}
+                                {{ flag("Packet dump", "packet_dump", "Enable network packet dumping.") }}
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </section>
+            <section x-show="provisioningStep===(provisioning.configuration_type==='bridge'?5:6)" class="space-y-4">
+                <h4 class="font-medium">
+                    Protocols and identifiers
+                </h4>
+                <div x-show="provisioning.configuration_type==='single'" class="rounded-lg border p-4">
+                    <h5 class="mb-1 font-medium">Protocol selection</h5>
+                    <p class="mb-3 text-xs text-muted-foreground">Select the primary and any additional modes supported by this host.</p>
+                    <div class="grid gap-2 sm:grid-cols-3">
+                        <label class="flex min-h-9 items-center gap-2 rounded-md px-2 text-sm" :class="usesDfsi()?'opacity-50':''">
+                            <input type="checkbox" x-model="provisioning.dmr" :disabled="usesDfsi()" class="h-4 w-4">DMR
+                        </label>
+                        <label class="flex min-h-9 items-center gap-2 rounded-md px-2 text-sm" :class="usesDfsi()?'opacity-50':''">
+                            <input type="checkbox" x-model="provisioning.p25" :disabled="usesDfsi()" class="h-4 w-4">P25
+                        </label>
+                        <label class="flex min-h-9 items-center gap-2 rounded-md px-2 text-sm" :class="usesDfsi()?'opacity-50':''">
+                            <input type="checkbox" x-model="provisioning.nxdn" :disabled="usesDfsi()" class="h-4 w-4">NXDN
+                        </label>
+                    </div>
+                    <p x-show="usesDfsi()" class="mt-2 text-xs text-muted-foreground">DFSI supports P25 only; protocol selection is locked to P25.</p>
+                    <div class="mt-3 rounded-md bg-muted/40 px-3 py-2 text-xs">
+                        <span class="text-muted-foreground">Fixed mode:</span>
+                        <span class="font-medium" x-text="[provisioning.dmr,provisioning.p25,provisioning.nxdn].filter(Boolean).length===1?'Enabled automatically':'Disabled for multi-mode operation'"></span>
+                    </div>
+                </div>
+                <div x-show="provisioning.configuration_type!=='bridge' && (provisioning.configuration_type==='trunked' ? provisioning.trunking_protocol==='dmr' : provisioning.dmr)"
+                    class="rounded-lg border p-4">
+                    <h5 class="mb-1 font-medium">DMR network and site IDs</h5>
+                    <p class="mb-3 text-xs text-muted-foreground">The site model determines the valid Network ID and Site ID ranges.</p>
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <label class="text-xs font-medium">
+                            Site model
+                            <select x-model="provisioning.dmr_site_model" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                <option value="small">Small (Net 1–127, Site 1–31)</option>
+                                <option value="tiny">Tiny (Net 1–511, Site 1–7)</option>
+                                <option value="large">Large (Net 1–31, Site 1–127)</option>
+                                <option value="huge">Huge (Net 1–3, Site 1–1023)</option>
+                            </select>
+                        </label>
+                        {{ field("Color code", "dmr_color_code", "number", "min=0 max=15") }}
+                        {{ field("Network ID", "dmr_net_id", "number", "min=1") }}
+                        {{ field("Site ID", "site_id", "number", "min=1") }}
+                    </div>
+                    <div x-show="provisioning.configuration_type==='single'" class="mt-3 grid gap-2 sm:grid-cols-2">
+                        {{ flag("Ignore affiliation check", "dmr_ignore_affiliation_check", "Allow DMR grants without requiring a matching talkgroup affiliation.") }}
+                        {{ flag("Conventional network grant demand", "dmr_conv_net_grant_demand", "Send a network grant demand for conventional DMR traffic.") }}
+                    </div>
+                </div>
+                <div x-show="provisioning.configuration_type!=='bridge' && (provisioning.configuration_type==='trunked' ? provisioning.trunking_protocol==='p25' : provisioning.p25)"
+                    class="rounded-lg border p-4">
+                    <h5 class="mb-1 font-medium">P25 network and system IDs</h5>
+                    <p class="mb-3 text-xs text-muted-foreground">Enter uppercase or lowercase hexadecimal digits without a prefix.</p>
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        {{ hex_field("NAC", "p25_nac", 3, "000–FFF") }}
+                        {{ hex_field("WACN / Network ID", "p25_net_id", 5, "00001–FFFFF") }}
+                        {{ hex_field("System ID", "p25_sys_id", 3, "001–FFF") }}
+                        {{ field("RFSS ID", "rfss_id", "number", "min=1 max=255") }}
+                        {{ field("Site ID", "site_id", "number", "min=1 max=255") }}
+                    </div>
+                    <div x-show="provisioning.configuration_type==='single'" class="mt-3 grid gap-2 sm:grid-cols-2">
+                        {{ flag("Hide remote grant log", "p25_hide_remote_grant_log", "Suppress logging for remote P25 grant demands.") }}
+                        {{ flag("Ignore affiliation check", "p25_ignore_affiliation_check", "Allow P25 grants without requiring a matching talkgroup affiliation.") }}
+                        {{ flag("Allow RF grant talkgroup steering", "p25_allow_rf_grant_tg_steering", "Allow successful RF group grants to steer a non-dedicated conventional channel talkgroup.") }}
+                        {{ flag("Conventional network grant demand", "p25_conv_net_grant_demand", "Send a network grant-demand TDU for conventional P25 traffic.") }}
+                    </div>
+                </div>
+                <div x-show="provisioning.configuration_type==='single' && provisioning.nxdn" class="rounded-lg border p-4">
+                    <h5 class="mb-3 font-medium">NXDN network and site IDs</h5>
+                    <div class="grid gap-3 sm:grid-cols-3">
+                        {{ field("RAN", "nxdn_ran", "number", "min=0 max=63") }}
+                        {{ field("System ID", "nxdn_sys_id", "number", "min=1") }}
+                        {{ field("Site ID", "nxdn_site_id", "number", "min=1") }}
+                    </div>
+                    <div class="mt-3">
+                        {{ flag("Ignore affiliation check", "nxdn_ignore_affiliation_check", "Allow NXDN grants without requiring a matching talkgroup affiliation.") }}
+                    </div>
+                </div>
+                <div x-show="provisioning.configuration_type==='bridge'" class="space-y-4">
+                    <div class="rounded-lg border p-4">
+                        <h5 class="mb-3 font-medium">Bridge routing</h5>
+                        <p class="mb-3 text-xs text-muted-foreground">Source ID identifies transmitted audio; Destination ID is the talkgroup used for transmitted and received audio.</p>
+                        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <label class="text-xs font-medium">
+                                Transmit mode
+                                <select x-model="provisioning.bridge_tx_mode" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                    <option value="dmr">DMR</option>
+                                    <option value="p25">P25</option>
+                                    <option value="analog">Analog</option>
+                                    <option value="nxdn">NXDN</option>
+                                </select>
+                            </label>
+                            {{ field("Source ID", "source_id", "number", "min=1 max=16777215", "Radio ID used for transmitted audio frames.") }}
+                            {{ field("Destination ID", "destination_id", "number", "min=1 max=16777215", "Talkgroup ID used for transmitted and received audio frames.") }}
+                            {{ field("DMR slot", "slot", "number", "min=1 max=2", "Slot used for received and transmitted DMR audio frames.") }}
+                        </div>
+                        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                            {{ flag("Demand network grant", "bridge_grant_demand", "Send a network grant-demand packet before audio.") }}
+                            {{ flag("Duplicate digital audio to analog", "duplicate_to_analog", "Duplicate encoded digital traffic to an analog talkgroup.") }}
+                        </div>
+                    </div>
+                    <div x-show="provisioning.bridge_tx_mode==='p25'" class="rounded-lg border p-4">
+                        <h5 class="mb-3 font-medium">P25 identifiers</h5>
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            {{ hex_field("System ID", "p25_sys_id", 3, "001–FFF") }}
+                            {{ hex_field("WACN / Network ID", "p25_net_id", 5, "00001–FFFFF") }}
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section x-show="provisioningStep===(provisioning.configuration_type==='bridge'?6:5)" class="space-y-4">
+                <template x-if="provisioning.configuration_type!=='bridge'">
+                    <div class="space-y-4">
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium" x-text="provisioning.configuration_type==='trunked'?'Control channel':'RF channel'">
+                            </h4>
+                            <div class="rounded-md border bg-muted/10 p-3">
+                                <h5 class="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Frequency assignment</h5>
+                                <p class="mb-3 text-xs text-muted-foreground">The channel identity selects the corresponding <code>iden_table.dat</code> band-plan entry; the channel number and receive frequency are calculated from the transmit frequency.</p>
+                                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <label class="text-xs font-medium">
+                                    Band
+                                    <select x-model="provisioning.frequency_band" @change="updateFrequencyAssignment(true)" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                        <option value="800mhz">
+                                            800 MHz
+                                        </option>
+                                        <option value="900mhz">
+                                            900 MHz
+                                        </option>
+                                        <option value="uhf">
+                                            UHF
+                                        </option>
+                                        <option value="vhf">
+                                            VHF
+                                        </option>
+                                        <option value="vhf-hi">
+                                            VHF-Hi
+                                        </option>
+                                        <option value="uhf-ham">
+                                            UHF Ham
+                                        </option>
+                                    </select>
+                                </label>
+                                {{ field("TX MHz", "tx_frequency_mhz", "number", "step=0.00625 @input=updateFrequencyAssignment(false)") }}
+                                    <div class="rounded-md bg-muted/40 px-3 py-2 text-xs">
+                                        <span class="block text-muted-foreground">Channel ID / number (hex)</span>
+                                        <span class="font-mono" x-text="provisioning.channel_id+' / '+Number(provisioning.channel_no).toString(16).toUpperCase().padStart(3,'0')"></span>
+                                    </div>
+                                    <div class="rounded-md bg-muted/40 px-3 py-2 text-xs">
+                                        <span class="block text-muted-foreground">Calculated RX frequency</span>
+                                        <span class="font-mono" x-text="(Number(provisioning.rx_frequency)/1000000).toFixed(6)+' MHz'"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mt-3 rounded-md border bg-muted/10 p-3">
+                                <h5 class="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Modem configuration</h5>
+                                <p class="mb-3 text-xs text-muted-foreground">UART uses a serial modem device; Null is a loopback test modem. Air is the standard repeater/hotspot interface and DFSI is the TIA-102 digital fixed-station interface.</p>
+                                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <label class="text-xs font-medium">
+                                    Modem
+                                    <select x-model="provisioning.modem_type" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                        <option value="uart">
+                                            UART
+                                        </option>
+                                        <option value="null">
+                                            Null
+                                        </option>
+                                    </select>
+                                </label>
+                                <label class="text-xs font-medium">
+                                    Mode
+                                    <select x-model="provisioning.modem_mode" @change="enforceDfsiProtocol()" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                        <option value="air">
+                                            Air
+                                        </option>
+                                        <option value="dfsi">
+                                            DFSI
+                                        </option>
+                                    </select>
+                                </label>
+                                {{ field("Serial port", "modem_port") }}
+                                    <span x-show="provisioning.modem_type==='uart'" class="contents">
+                                        {{ field("RX level", "rx_level", "number", "min=0 max=100") }}
+                                        {{ field("TX level", "tx_level", "number", "min=0 max=100") }}
+                                    </span>
+                                </div>
+                            </div>
+                            <div x-show="provisioning.modem_mode==='dfsi'" class="mt-3 rounded-md border bg-muted/10 p-3">
+                                <h5 class="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">DFSI settings</h5>
+                                <p class="mb-3 text-xs text-muted-foreground">Jitter is the buffer length in milliseconds. Call timeout resets local and remote call state when frames stop arriving.</p>
+                                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                    {{ field("Jitter (ms)", "dfsi_jitter", "number", "min=0") }}
+                                    {{ field("Call timeout (milliseconds)", "dfsi_call_timeout", "number", "min=0") }}
+                                    <div class="self-end">{{ flag("Enable RT/RT", "dfsi_rtrt") }}</div>
+                                    <div class="self-end">{{ flag("Full duplex", "dfsi_full_duplex") }}</div>
+                                </div>
+                            </div>
+                        </div>
+                        <template x-if="provisioning.configuration_type==='trunked'">
+                            <div class="space-y-3">
+                                <template x-for="(ch,i) in voiceChannelSettings">
+                                    <div class="rounded-lg border p-4">
+                                        <h4 class="mb-3 font-medium">
+                                            Voice channel
+                                            <span x-text="i+1">
+                                            </span>
+                                        </h4>
+                                        <p class="mb-3 text-xs text-muted-foreground">
+                                            Assigned peer: <span class="font-medium text-foreground" x-text="(availableProvisioningPeers.find(peer=>peer.id===Number(voicePeerIds[i]))||{}).name||'Not selected'"></span>
+                                        </p>
+                                        <div class="rounded-md border bg-muted/10 p-3">
+                                            <h5 class="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Frequency assignment</h5>
+                                            <p class="mb-3 text-xs text-muted-foreground">The channel identity selects the corresponding <code>iden_table.dat</code> band-plan entry; the channel number and receive frequency are calculated from the transmit frequency.</p>
+                                            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                                <label class="text-xs font-medium">
+                                                    Band
+                                                    <select x-model="ch.frequency_band" @change="voiceFrequencyAssignment(ch,true)" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                                        <option value="800mhz">800 MHz</option>
+                                                        <option value="900mhz">900 MHz</option>
+                                                        <option value="uhf">UHF</option>
+                                                        <option value="vhf">VHF</option>
+                                                        <option value="vhf-hi">VHF-Hi</option>
+                                                        <option value="uhf-ham">UHF Ham</option>
+                                                    </select>
+                                                </label>
+                                                <label class="text-xs font-medium">
+                                                    TX MHz
+                                                    <input x-model.number="ch.tx_frequency_mhz" type="number" step="0.00625" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                                </label>
+                                                <div class="rounded-md bg-muted/40 px-3 py-2 text-xs">
+                                                    <span class="block text-muted-foreground">Channel ID / number (hex)</span>
+                                                    <span class="font-mono" x-text="bandPreset(ch.frequency_band).id+' / '+Math.floor(((Number(ch.tx_frequency_mhz)*1000000)-bandPreset(ch.frequency_band).base)/bandPreset(ch.frequency_band).spacing).toString(16).toUpperCase().padStart(3,'0')"></span>
+                                                </div>
+                                                <div class="rounded-md bg-muted/40 px-3 py-2 text-xs">
+                                                    <span class="block text-muted-foreground">Calculated RX frequency</span>
+                                                    <span class="font-mono" x-text="(Number(ch.tx_frequency_mhz)+(bandPreset(ch.frequency_band).offset/1000000)).toFixed(6)+' MHz'"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="mt-3 rounded-md border bg-muted/10 p-3">
+                                            <h5 class="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Modem configuration</h5>
+                                            <p class="mb-3 text-xs text-muted-foreground">UART uses a serial modem device; Null is a loopback test modem. Air is the standard repeater/hotspot interface and DFSI is the TIA-102 digital fixed-station interface.</p>
+                                            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                                <label class="text-xs font-medium">Modem<select x-model="ch.modem_type" class="mt-1 h-9 w-full rounded-md border bg-background px-3"><option value="uart">UART</option><option value="null">Null</option></select></label>
+                                                <label class="text-xs font-medium">Mode<select x-model="ch.modem_mode" @change="enforceDfsiProtocol()" class="mt-1 h-9 w-full rounded-md border bg-background px-3"><option value="air">Air</option><option value="dfsi">DFSI</option></select></label>
+                                                <label class="text-xs font-medium">Serial port<input x-model="ch.modem_port" class="mt-1 h-9 w-full rounded-md border bg-background px-3"></label>
+                                                <span x-show="ch.modem_type==='uart'" class="contents">
+                                                    <label class="text-xs font-medium">RX level<input x-model.number="ch.rx_level" type="number" min="0" max="100" class="mt-1 h-9 w-full rounded-md border bg-background px-3"></label>
+                                                    <label class="text-xs font-medium">TX level<input x-model.number="ch.tx_level" type="number" min="0" max="100" class="mt-1 h-9 w-full rounded-md border bg-background px-3"></label>
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div x-show="ch.modem_mode==='dfsi'" class="mt-3 rounded-md border bg-muted/10 p-3">
+                                            <h5 class="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">DFSI settings</h5>
+                                            <p class="mb-3 text-xs text-muted-foreground">Jitter is the buffer length in milliseconds. Call timeout resets local and remote call state when frames stop arriving.</p>
+                                            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                                <label class="text-xs font-medium">Jitter (ms)<input x-model.number="ch.dfsi_jitter" type="number" min="0" class="mt-1 h-9 w-full rounded-md border bg-background px-3"></label>
+                                                <label class="text-xs font-medium">Call timeout (milliseconds)<input x-model.number="ch.dfsi_call_timeout" type="number" min="0" class="mt-1 h-9 w-full rounded-md border bg-background px-3"></label>
+                                                <label class="flex min-h-9 items-center gap-2 self-end rounded-md px-2 text-sm"><input type="checkbox" x-model="ch.dfsi_rtrt" class="h-4 w-4">Enable RT/RT</label>
+                                                <label class="flex min-h-9 items-center gap-2 self-end rounded-md px-2 text-sm"><input type="checkbox" x-model="ch.dfsi_full_duplex" class="h-4 w-4">Full duplex</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+                <template x-if="provisioning.configuration_type==='bridge'">
+                    <div class="space-y-4">
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">
+                                Audio and gain
+                            </h4>
+                            <p class="mb-3 text-xs text-muted-foreground">PCM gains apply before encoding and after decoding. Vocoder gains and AGC are not used with an external USB vocoder.</p>
+                            <div class="flex gap-4">
+                                {{ flag("Local audio", "local_audio", "Enable local audio over speakers.") }}
+                                {{ flag("UDP audio", "udp_audio", "Enable PCM audio transport over UDP.") }}
+                                {{ flag("UDP metadata", "udp_metadata", "Include metadata such as source and destination IDs in UDP data.") }}
+                            </div>
+                            <div class="mt-3 grid gap-3 sm:grid-cols-4">
+                                {{ field("RX gain", "rx_audio_gain", "number", "step=0.1") }}
+                                {{ field("TX gain", "tx_audio_gain", "number", "step=0.1") }}
+                                {{ field("Decoder gain", "vocoder_decoder_gain", "number", "step=0.1") }}
+                                {{ field("Encoder gain", "vocoder_encoder_gain", "number", "step=0.1") }}
+                                {{ field("VOX level", "vox_sample_level", "number", "min=0", "Relative sample level that activates VOX.") }}
+                                {{ field("Drop time (ms)", "drop_time_ms", "number", "min=0", "Delay after local VOX loss or UDP stream end before ending the call.") }}
+                            </div>
+                        </div>
+                        <div x-show="provisioning.udp_audio" class="rounded-lg border p-4">
+                            <h4 class="mb-1 font-medium">UDP audio transport</h4>
+                            <p class="mb-3 text-xs text-muted-foreground">For back-to-back transcoding, RTP framing with G.711 u-law is recommended for timing and framing.</p>
+                            <div class="grid gap-3 sm:grid-cols-4">
+                                {{ field("Send address", "udp_send_address") }}
+                                {{ field("Send port", "udp_send_port", "number") }}
+                                {{ field("Receive address", "udp_receive_address") }}
+                                {{ field("Receive port", "udp_receive_port", "number") }}
+                            </div>
+                            <div class="mt-3 flex flex-wrap gap-4">
+                                {{ flag("RTP", "udp_rtp_frames", "Frame UDP audio using RTP.") }}
+                                {{ flag("u-law", "udp_use_ulaw", "Encode UDP audio using G.711 u-law; applicable only with RTP.") }}
+                                {{ flag("Ignore RTP timing", "udp_ignore_rtp_timing", "Allow the source to send audio without RTP timing; diagnostic use only and incompatible with frame timing.") }}
+                                {{ flag("Continuous sequence", "udp_continuous_sequence", "Keep RTP sequence numbers continuous until rollover; not for bridge-to-bridge transcoding.") }}
+                                {{ flag("USRP", "udp_usrp", "Use the USRP UDP audio format.") }}
+                                {{ flag("Frame timing", "udp_frame_timing", "Have the bridge time UDP audio frames; incompatible with RTP framing.") }}
+                            </div>
+                        </div>
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-1 font-medium">Signaling controls</h4>
+                            <p class="mb-3 text-xs text-muted-foreground">RTS controls push-to-talk, CTS detects carrier-operated relay, and MDC1200 can supply a pre-PTT source ID.</p>
+                            <div class="flex flex-wrap gap-4">
+                                {{ flag("RTS PTT", "rts_ptt_enable") }}
+                                {{ flag("CTS COR", "cts_cor_enable") }}
+                                {{ flag("MDC1200", "detect_mdc1200") }}
+                                {{ flag("MDC source override", "override_source_from_mdc") }}
+                                {{ flag("UDP source override", "override_source_from_udp") }}
+                                {{ flag("Preamble tone", "preamble_leader_tone") }}
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </section>
+            <section x-show="provisioningStep===7" class="space-y-4">
+                <template x-if="provisioning.configuration_type!=='bridge'">
+                    <div class="space-y-4">
+                        <div x-show="provisioning.configuration_type==='single'" class="rounded-lg border p-4">
+                            <h4 class="mb-1 font-medium">Conventional timing</h4>
+                            <p class="mb-3 text-xs text-muted-foreground">Values are seconds. RF talkgroup hang controls network filtering after RF traffic. Mode-hang controls are shown only for multi-mode hosts.</p>
+                            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                {{ field("RF talkgroup hang", "rf_talkgroup_hang", "number", "min=0") }}
+                                <span x-show="[provisioning.dmr,provisioning.p25,provisioning.nxdn].filter(Boolean).length>1" class="contents">
+                                    {{ field("Mode hang", "mode_hang", "number", "min=0") }}
+                                    {{ field("RF mode hang", "rf_mode_hang", "number", "min=0") }}
+                                    {{ field("Network mode hang", "net_mode_hang", "number", "min=0") }}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">Location information</h4>
+                            <p class="mb-3 text-xs text-muted-foreground">Location information is primarily reported to the connected network.</p>
+                            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                                {{ field("Latitude", "latitude", "number", "step=any min=-90 max=90") }}
+                                {{ field("Longitude", "longitude", "number", "step=any min=-180 max=180") }}
+                                {{ field("Height (meters)", "height", "number", "min=0") }}
+                                {{ field("Power (watts)", "power", "number", "min=0") }}
+                                {{ field("Location", "location") }}
+                            </div>
+                        </div>
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">CW identification</h4>
+                            <p class="mb-3 text-xs text-muted-foreground">The interval is the number of minutes between callsign transmissions.</p>
+                            <div class="grid gap-3 sm:grid-cols-3">
+                                {{ field("Callsign", "cw_callsign", "text", "maxlength=8") }}
+                                {{ field("Interval", "cw_interval", "number", "min=0") }}
+                                <div class="self-end">{{ flag("Enable CW ID", "cw_enabled") }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+                <template x-if="provisioning.configuration_type==='bridge'">
+                    <div class="space-y-4">
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">
+                                Analog and serial signaling
+                            </h4>
+                            <p class="mb-3 text-xs text-muted-foreground">RTS holdoff delays clearing PTT after audio; CTS holdoff delays call termination after COR deasserts.</p>
+                            <div class="grid gap-3 sm:grid-cols-4">
+                                {{ field("RTS PTT port", "rts_ptt_port") }}
+                                {{ field("RTS holdoff (ms)", "rts_ptt_holdoff_ms", "number") }}
+                                {{ field("CTS COR port", "cts_cor_port") }}
+                                {{ field("CTS holdoff (ms)", "cts_cor_holdoff_ms", "number") }}
+                                {{ field("Preamble tone (Hz)", "preamble_tone", "number") }}
+                                {{ field("Preamble length (ms)", "preamble_length", "number") }}
+                                <div>
+                                    {{ flag("Invert CTS COR", "cts_cor_invert") }}
+                                </div>
+                                <div>
+                                    {{ flag("Vocoder AGC", "vocoder_auto_gain") }}
+                                </div>
+                                <div>
+                                    {{ flag("Reset on source change", "reset_call_for_source_change") }}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="rounded-lg border p-4">
+                            <h4 class="mb-3 font-medium">
+                                Traffic encryption
+                            </h4>
+                            <p class="mb-3 text-xs text-muted-foreground">TEK enables traffic encryption. AES selects AES-256; ARC4 selects ARC4/ADP. Key ID is hexadecimal in the bridge configuration.</p>
+                            {{ flag("Enable TEK", "tek_enabled") }}
+                            <div x-show="provisioning.tek_enabled" class="mt-3 grid gap-3 sm:grid-cols-2">
+                                <label class="text-xs font-medium">
+                                    Algorithm
+                                    <select x-model="provisioning.tek_algorithm" class="mt-1 h-9 w-full rounded-md border bg-background px-3">
+                                        <option value="aes">
+                                            AES
+                                        </option>
+                                        <option value="arc4">
+                                            ARC4/ADP
+                                        </option>
+                                    </select>
+                                </label>
+                                {{ field("Key ID", "tek_key_id", "number") }}
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </section>
+            <section x-show="provisioningStep===8" class="space-y-4">
+                <h4 class="font-medium">
+                    Configuration summary
+                </h4>
+                <template x-for="section in (provisioningReview?provisioningReview.summary:[])">
+                    <div class="rounded-lg border p-4">
+                        <h5 class="mb-3 font-semibold" x-text="section.title">
+                        </h5>
+                        <dl class="grid gap-2 sm:grid-cols-2">
+                            <template x-for="item in section.items">
+                                <div class="flex justify-between gap-3 border-b pb-1 text-sm">
+                                    <dt class="text-muted-foreground" x-text="item.label">
+                                    </dt>
+                                    <dd class="text-right font-mono text-xs" x-text="item.value">
+                                    </dd>
+                                </div>
+                            </template>
+                        </dl>
+                    </div>
+                </template>
+            </section>
+            <p x-show="provisioningError" x-text="provisioningError" class="mt-4 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm text-red-300">
+            </p>
+            <p x-show="provisioningStep===8 && provisioningReview && provisioningReview.storageEnabled" class="px-6 py-2 text-sm text-muted-foreground">
+                Saving replaces existing files for the selected peers and creates backups.
+                Managed hosts always enable remote provisioning and network lookup updates.
+            </p>
+            <footer class="mt-6 flex justify-between border-t pt-4">
+                <button type="button" @click="provisioningStep>1?provisioningStep--:closeProvisioning()" class="h-9 rounded-md border px-4" x-text="provisioningStep>1?'Back':'Cancel'">
+                </button>
+                <button x-show="provisioningStep<8" type="button" @click="provisioningStep===7?reviewProvisioning():advanceProvisioning()" class="h-9 rounded-md bg-primary px-4 text-primary-foreground" x-text="provisioningStep===7?'Review':'Next'">
+                </button>
+                <button x-show="provisioningStep===8" type="button" @click="downloadProvisioning()" class="h-9 rounded-md bg-primary px-4 text-primary-foreground">
+                    <span x-text="provisioningReview && provisioningReview.storageEnabled ? 'Save to peer provisioning' : 'Download'"></span>
+                </button>
+            </footer>
+        </div>
+    </div>
+</div>
