@@ -414,16 +414,12 @@ void HostBridge::decodeP25AudioFrame(uint8_t* ldu, uint32_t srcId, uint32_t dstI
 
         short samples[AUDIO_SAMPLES_LENGTH];
         int errs = 0;
-#if defined(_WIN32)
         if (m_useExternalVocoder) {
             ambeDecode(imbe, RAW_IMBE_LENGTH_BYTES, samples);
         }
         else {
-#endif // defined(_WIN32)
             m_decoder->decode(imbe, samples);
-#if defined(_WIN32)
         }
-#endif // defined(_WIN32)
 
         if (silence)
             ::memset(samples, 0x00U, sizeof(samples));
@@ -476,6 +472,13 @@ void HostBridge::encodeP25AudioFrame(uint8_t* pcm, uint32_t forcedSrcId, uint32_
 
     bool callStart = false;
 
+    // encrypted traffic is held until the TEK arrives; sending it clear would be labelled
+    // with the configured algorithm and key ID and could not be decoded by any receiver
+    if (isP25TEKPending()) {
+        LogWarning(LOG_HOST, "P25, encrypted audio dropped while TEK is unavailable");
+        return;
+    }
+
     if (m_p25N > 17)
         m_p25N = 0;
     if (m_p25N == 0)
@@ -496,52 +499,16 @@ void HostBridge::encodeP25AudioFrame(uint8_t* pcm, uint32_t forcedSrcId, uint32_
     // encode PCM samples into IMBE codewords
     uint8_t imbe[RAW_IMBE_LENGTH_BYTES];
     ::memset(imbe, 0x00U, RAW_IMBE_LENGTH_BYTES);
-#if defined(_WIN32)
     if (m_useExternalVocoder) {
         ambeEncode(samples, AUDIO_SAMPLES_LENGTH, imbe);
     }
     else {
-#endif // defined(_WIN32)
         m_encoder->encode(samples, imbe);
-#if defined(_WIN32)
     }
-#endif // defined(_WIN32)
 
     // Utils::dump(1U, "HostBridge::encodeP25AudioFrame(), Encoded IMBE", imbe, RAW_IMBE_LENGTH_BYTES);
 
-    if (m_tekAlgoId != P25DEF::ALGO_UNENCRYPT && m_tekKeyId > 0U && m_p25Crypto->getTEKLength() > 0U) {
-        // generate initial MI for the HDU
-        if (m_p25N == 0U && !m_p25Crypto->hasValidKeystream()) {
-            if (!m_p25Crypto->hasValidMI()) {
-                m_p25Crypto->generateMI();
-                m_p25Crypto->generateKeystream();
-            }
-        }
-
-        // perform crypto
-        switch (m_tekAlgoId) {
-        case P25DEF::ALGO_AES_256:
-            m_p25Crypto->cryptAES_IMBE(imbe, (m_p25N < 9U) ? DUID::LDU1 : DUID::LDU2);
-            break;
-        case P25DEF::ALGO_ARC4:
-            m_p25Crypto->cryptARC4_IMBE(imbe, (m_p25N < 9U) ? DUID::LDU1 : DUID::LDU2);
-            break;
-        case P25DEF::ALGO_DES:
-            m_p25Crypto->cryptDES_IMBE(imbe, (m_p25N < 9U) ? DUID::LDU1 : DUID::LDU2);
-            break;
-        default:
-            LogError(LOG_HOST, "unsupported TEK algorithm, tekAlgoId = $%02X", m_tekAlgoId);
-            break;
-        }
-
-        // if we're on the last block of the LDU2 -- generate the next MI
-        if (m_p25N == 17U) {
-            m_p25Crypto->generateNextMI();
-
-            // generate new keystream
-            m_p25Crypto->generateKeystream();
-        }
-    }
+    cryptP25AudioFrame(imbe, m_p25N);
 
     // fill the LDU buffers appropriately
     switch (m_p25N) {
@@ -701,5 +668,56 @@ void HostBridge::encodeP25AudioFrame(uint8_t* pcm, uint32_t forcedSrcId, uint32_
 
         m_network->writeAnalog(analogData, true, curr);
         m_analogN++;
+    }
+}
+
+/* Helper to determine whether P25 encryption is configured but the TEK has not been loaded. */
+
+bool HostBridge::isP25TEKPending() const
+{
+    return m_tekAlgoId != P25DEF::ALGO_UNENCRYPT && m_tekKeyId > 0U && m_p25Crypto->getTEKLength() == 0U;
+}
+
+/* Helper to encrypt a transmitted P25 IMBE codeword with the loaded TEK. */
+
+void HostBridge::cryptP25AudioFrame(uint8_t* imbe, uint8_t p25N)
+{
+    assert(imbe != nullptr);
+    using namespace p25;
+    using namespace p25::defines;
+
+    if (m_tekAlgoId == P25DEF::ALGO_UNENCRYPT || m_tekKeyId == 0U || m_p25Crypto->getTEKLength() == 0U)
+        return;
+
+    // generate initial MI for the HDU
+    if (p25N == 0U && !m_p25Crypto->hasValidKeystream()) {
+        if (!m_p25Crypto->hasValidMI()) {
+            m_p25Crypto->generateMI();
+            m_p25Crypto->generateKeystream();
+        }
+    }
+
+    // perform crypto
+    switch (m_tekAlgoId) {
+    case P25DEF::ALGO_AES_256:
+        m_p25Crypto->cryptAES_IMBE(imbe, (p25N < 9U) ? DUID::LDU1 : DUID::LDU2);
+        break;
+    case P25DEF::ALGO_ARC4:
+        m_p25Crypto->cryptARC4_IMBE(imbe, (p25N < 9U) ? DUID::LDU1 : DUID::LDU2);
+        break;
+    case P25DEF::ALGO_DES:
+        m_p25Crypto->cryptDES_IMBE(imbe, (p25N < 9U) ? DUID::LDU1 : DUID::LDU2);
+        break;
+    default:
+        LogError(LOG_HOST, "unsupported TEK algorithm, tekAlgoId = $%02X", m_tekAlgoId);
+        break;
+    }
+
+    // if we're on the last block of the LDU2 -- generate the next MI
+    if (p25N == 17U) {
+        m_p25Crypto->generateNextMI();
+
+        // generate new keystream
+        m_p25Crypto->generateKeystream();
     }
 }

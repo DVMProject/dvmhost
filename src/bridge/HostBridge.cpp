@@ -826,7 +826,14 @@ void HostBridge::initializeAMBEDLL()
         ambe_init_enc = (Tambe_init_enc)GetProcAddress(m_ambeDLL, "ambe_init_enc");
         ambe_get_enc_mode = (Tambe_get_enc_mode)GetProcAddress(m_ambeDLL, "ambe_get_enc_mode");
         ambe_voice_enc = (Tambe_voice_enc)GetProcAddress(m_ambeDLL, "ambe_voice_enc");
-        
+
+        if (!hasExternalVocoderAPI()) {
+            ::LogError(LOG_HOST, "External vocoder library is missing required functions, using software vocoder.");
+            ::FreeLibrary(m_ambeDLL);
+            m_ambeDLL = nullptr;
+            return;
+        }
+
         ::LogInfoEx(LOG_HOST, "Using external USB vocoder.");
         m_useExternalVocoder = true;
     }
@@ -838,13 +845,18 @@ void HostBridge::initializeAMBELib()
 {
     m_useExternalVocoder = false;
 
-    m_ambeHandle = dlopen("libambe.so", RTLD_LAZY);
-    if (m_ambeHandle == nullptr)
-        m_ambeHandle = dlopen("./libambe.so", RTLD_LAZY);
-    if (m_ambeHandle == nullptr)
-        m_ambeHandle = dlopen("libambe_native.so", RTLD_LAZY);
-    if (m_ambeHandle == nullptr)
-        m_ambeHandle = dlopen("./libambe_native.so", RTLD_LAZY);
+    const char* libNames[] = {
+#if defined(__APPLE__)
+        "libambe.dylib", "./libambe.dylib", "libambe_native.dylib", "./libambe_native.dylib",
+#endif // defined(__APPLE__)
+        "libambe.so", "./libambe.so", "libambe_native.so", "./libambe_native.so"
+    };
+
+    for (const char* libName : libNames) {
+        m_ambeHandle = dlopen(libName, RTLD_LAZY);
+        if (m_ambeHandle != nullptr)
+            break;
+    }
 
     if (m_ambeHandle != nullptr)
     {
@@ -856,11 +868,26 @@ void HostBridge::initializeAMBELib()
         ambe_get_enc_mode = (Tambe_get_enc_mode)dlsym(m_ambeHandle, "ambe_get_enc_mode");
         ambe_voice_enc = (Tambe_voice_enc)dlsym(m_ambeHandle, "ambe_voice_enc");
 
+        if (!hasExternalVocoderAPI()) {
+            ::LogError(LOG_HOST, "External vocoder library is missing required functions, using software vocoder.");
+            dlclose(m_ambeHandle);
+            m_ambeHandle = nullptr;
+            return;
+        }
+
         ::LogInfoEx(LOG_HOST, "Using external USB vocoder.");
         m_useExternalVocoder = true;
     }
 }
 #endif // defined(_WIN32)
+
+/* Helper to determine whether the loaded external vocoder library provides the functions the bridge calls. */
+
+bool HostBridge::hasExternalVocoderAPI() const
+{
+    return ambe_init_dec != nullptr && ambe_voice_dec != nullptr &&
+        ambe_init_enc != nullptr && ambe_voice_enc != nullptr;
+}
 
 /* Helper to unpack the codeword bytes into codeword bits for use with the AMBE decoder. */
 
@@ -3039,109 +3066,36 @@ void HostBridge::padSilenceAudio(uint32_t srcId, uint32_t dstId)
             using namespace p25::defines;
             using namespace p25::data;
 
+            if (m_p25N > 17U)
+                m_p25N = 0U;
+
+            // no voice was sent for a call held while the TEK is pending, so there is nothing to pad
+            if (isP25TEKPending())
+                break;
+
             uint8_t n = m_p25N;
 
-            // fill the LDU buffers appropriately
-            if (m_p25N > 0U) {
-                // LDU1
-                if (m_p25N >= 0U && m_p25N < 9U) {
-                    for (uint8_t n = m_p25N; n < 9U; n++) {
-                        switch (n) {
-                        case 0:
-                            ::memcpy(m_netLDU1 + 10U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 1:
-                            ::memcpy(m_netLDU1 + 26U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 2:
-                            ::memcpy(m_netLDU1 + 55U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 3:
-                            ::memcpy(m_netLDU1 + 80U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 4:
-                            ::memcpy(m_netLDU1 + 105U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 5:
-                            ::memcpy(m_netLDU1 + 130U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 6:
-                            ::memcpy(m_netLDU1 + 155U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 7:
-                            ::memcpy(m_netLDU1 + 180U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 8:
-                            ::memcpy(m_netLDU1 + 204U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        }
-                    }
+            // Pad the remainder of the current LDU (or a full LDU at a superframe boundary)
+            // with null IMBE. The voice frames already in this LDU were encrypted when a TEK
+            // is loaded, so the null frames must continue the same keystream and the LDU must
+            // carry the call's algorithm, key ID and MI; labelling it clear makes receivers
+            // decode the encrypted voice frames as clear audio.
+            constexpr uint8_t FRAME_OFFSETS[] = { 10U, 26U, 55U, 80U, 105U, 130U, 155U, 180U, 204U };
 
-                    m_p25N = 8U;
-                }
+            uint8_t* ldu = (m_p25N < 9U) ? m_netLDU1 : m_netLDU2;
+            const uint8_t lastN = (m_p25N < 9U) ? 8U : 17U;
+            if (m_p25N == 0U || m_p25N == 9U)
+                ::memset(ldu, 0x00U, 9U * 25U);
 
-                // LDU2
-                if (m_p25N >= 9U && m_p25N < 17U) {
-                    for (uint8_t n = m_p25N; n < 18U; n++) {
-                        switch (n) {
-                        case 9:
-                            ::memcpy(m_netLDU2 + 10U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 10:
-                            ::memcpy(m_netLDU2 + 26U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 11:
-                            ::memcpy(m_netLDU2 + 55U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 12:
-                            ::memcpy(m_netLDU2 + 80U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 13:
-                            ::memcpy(m_netLDU2 + 105U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 14:
-                            ::memcpy(m_netLDU2 + 130U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 15:
-                            ::memcpy(m_netLDU2 + 155U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 16:
-                            ::memcpy(m_netLDU2 + 180U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        case 17:
-                            ::memcpy(m_netLDU2 + 204U, P25DEF::NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
-                            break;
-                        }
-                    }
+            for (uint8_t padN = m_p25N; padN <= lastN; padN++) {
+                uint8_t imbe[RAW_IMBE_LENGTH_BYTES];
+                ::memcpy(imbe, NULL_IMBE, RAW_IMBE_LENGTH_BYTES);
 
-                    m_p25N = 17U;
-                }
-            }
-            else {
-                // LDU1
-                if (m_p25N >= 0U && m_p25N < 9U) {
-                    resetWithNullAudio(m_netLDU1, false);
-                    m_p25N = 8U;
-                }
-
-                // LDU2
-                if (m_p25N >= 9U && m_p25N < 17U) {
-                    resetWithNullAudio(m_netLDU2, false);
-                    m_p25N = 17U;
-                }
+                cryptP25AudioFrame(imbe, padN);
+                ::memcpy(ldu + FRAME_OFFSETS[padN % 9U], imbe, RAW_IMBE_LENGTH_BYTES);
             }
 
-            switch (m_p25N) {
-                // LDU1
-            case 0:
-                resetWithNullAudio(m_netLDU1, false);
-                break;
-
-                // LDU2
-            case 1:
-                resetWithNullAudio(m_netLDU2, false);
-                break;
-            }
+            m_p25N = lastN;
 
             lc::LC lc = lc::LC();
             lc.setLCO(LCO::GROUP);
@@ -3150,22 +3104,29 @@ void HostBridge::padSilenceAudio(uint32_t srcId, uint32_t dstId)
             lc.setDstId(dstId);
             lc.setSrcId(srcId);
 
-            lc.setAlgId(ALGO_UNENCRYPT);
-            lc.setKId(0);
+            lc.setAlgId(m_tekAlgoId);
+            lc.setKId(m_tekKeyId);
+
+            uint8_t mi[MI_LENGTH_BYTES];
+            m_p25Crypto->getMI(mi);
+            lc.setMI(mi);
 
             LowSpeedData lsd = LowSpeedData();
 
             // send P25 LDU1
             if (m_p25N == 8U) {
+                // an encrypted LDU1 carries the algorithm, key ID and MI only in the HDU fields
+                FrameType::E frameType = (m_tekAlgoId != ALGO_UNENCRYPT) ? FrameType::HDU_VALID : FrameType::DATA_UNIT;
+
                 LogInfoEx(LOG_HOST, P25_LDU1_STR " audio (silence padded %u), srcId = %u, dstId = %u", 8U - n, srcId, dstId);
-                m_network->writeP25LDU1(lc, lsd, m_netLDU1, FrameType::DATA_UNIT);
+                m_network->writeP25LDU1(lc, lsd, m_netLDU1, frameType);
                 m_p25N = 9U;
                 break;
             }
 
             // send P25 LDU2
             if (m_p25N == 17U) {
-                LogInfoEx(LOG_HOST, P25_LDU2_STR " audio (silence padded %u), algo = $%02X, kid = $%04X", 17U - n, ALGO_UNENCRYPT, 0U);
+                LogInfoEx(LOG_HOST, P25_LDU2_STR " audio (silence padded %u), algo = $%02X, kid = $%04X", 17U - n, m_tekAlgoId, m_tekKeyId);
                 m_network->writeP25LDU2(lc, lsd, m_netLDU2);
                 m_p25N = 0U;
                 break;

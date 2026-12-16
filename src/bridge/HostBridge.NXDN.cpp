@@ -394,7 +394,6 @@ void HostBridge::decodeNXDNAudioFrame(uint8_t* frame, uint32_t srcId, uint32_t d
 
             short samples[AUDIO_SAMPLES_LENGTH];
             int errs = 0;
-#if defined(_WIN32)
             if (m_useExternalVocoder) {
                 // reframe the NXDN 49-bit payload before handing it to the external vocoder
                 uint8_t ambePartial[dmr::defines::RAW_AMBE_LENGTH_BYTES];
@@ -404,11 +403,8 @@ void HostBridge::decodeNXDNAudioFrame(uint8_t* frame, uint32_t srcId, uint32_t d
                 errs = ambeDecode(ambePartial, dmr::defines::RAW_AMBE_LENGTH_BYTES, samples);
             }
             else {
-#endif // defined(_WIN32)
                 errs = m_decoder->decodeBits(rawBits, samples);
-#if defined(_WIN32)
             }
-#endif // defined(_WIN32)
 
             errs += (int)fecErrors[half];
 
@@ -502,7 +498,6 @@ void HostBridge::encodeNXDNAudioFrame(uint8_t* pcm, uint32_t forcedSrcId, uint32
 
     uint8_t rawBits[49U];
     ::memset(rawBits, 0x00U, sizeof(rawBits));
-#if defined(_WIN32)
     if (m_useExternalVocoder) {
         // reframe the NXDN 49-bit payload before handing it to the external vocoder
         uint8_t ambePartial[dmr::defines::RAW_AMBE_LENGTH_BYTES];
@@ -517,11 +512,8 @@ void HostBridge::encodeNXDNAudioFrame(uint8_t* pcm, uint32_t forcedSrcId, uint32
             rawBits[i] = mbeBits[i] != 0;
     }
     else {
-#endif // defined(_WIN32)
         m_encoder->encodeBits(samples, rawBits);
-#if defined(_WIN32)
     }
-#endif // defined(_WIN32)
 
     if (m_nxdnCipherType != CIPHER_TYPE_NONE) {
         if (m_nxdnCrypto->getTEKKeyLength() == 0U) {
