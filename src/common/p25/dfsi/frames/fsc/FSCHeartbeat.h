@@ -41,7 +41,7 @@ namespace p25
                  */
                 class DVM_COMMON_API FSCHeartbeat : public FSCMessage {
                 public:
-                    static const uint8_t LENGTH = 3U;
+                    static const uint8_t LENGTH = 2U;
 
                     /**
                      * @brief Initializes a copy instance of the FSCHeartbeat class.
