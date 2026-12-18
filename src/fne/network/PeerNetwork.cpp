@@ -63,6 +63,7 @@ PeerNetwork::PeerNetwork(const std::string& address, uint16_t port, uint16_t loc
     m_patchStatusPkt(true, "Peer Replication, Patch Status"),
     m_threadPool(WORKER_CNT, "peer"),
     m_prevSpanningTreeChildren(0U),
+    m_disablePacketData(false),
     m_nakFallOver(false),
     m_nakFallOverCount(0U),
     m_nakFallOverCountThreshold(50U)

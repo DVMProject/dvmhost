@@ -445,6 +445,9 @@ peers:
       # System ID.
       sysId: 001
 
+      # Flag indicating whether packet data will be passed.
+      disablePacketData: false
+
       # Flag indicating whether or not NAKs sent from the master to this peer will cause this peer to fall over (restart).
       #  (NOTE: Restarting is not handled by the FNE itself, this is simply a flag to indicate that if the master sends 
       #   too many NAKs to this peer, this FNE instance will stop, and should be restarted by an external watchdog process.)

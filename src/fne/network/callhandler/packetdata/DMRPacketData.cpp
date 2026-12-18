@@ -99,6 +99,14 @@ bool DMRPacketData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
     dmrData.setDstId(dstId);
     dmrData.setFLCO(flco);
 
+    // check if packet data is disabled for upstream peers
+    if (fromUpstream) {
+        if (m_network->m_host->m_peerNetworks.find(peerId) != m_network->m_host->m_peerNetworks.end() &&
+            m_network->m_host->m_peerNetworks[peerId]->isPacketDataDisabled()) {
+            return false;
+        }
+    }
+
     bool dataSync = (data[15U] & 0x20U) == 0x20U;
 
     if (dataSync) {
@@ -700,6 +708,11 @@ void DMRPacketData::dispatchToFNE(uint32_t peerId, dmr::data::NetData& dmrData, 
             if (dstPeerId != peerId && selectedPeer(dstPeerId)) {
                 // skip peer if it isn't enabled
                 if (!peer.second->isEnabled()) {
+                    continue;
+                }
+
+                // skip peer if packet data is disabled
+                if (peer.second->isPacketDataDisabled()) {
                     continue;
                 }
 

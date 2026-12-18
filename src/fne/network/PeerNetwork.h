@@ -309,6 +309,17 @@ namespace network
         void setPeerReplicationSaveACL(bool enabled) { m_peerReplicaSavesACL = enabled; }
 
         /**
+         * @brief Returns flag indicating whether packet data is disabled.
+         * @returns bool True, if packet data is disabled, otherwise false.
+         */
+        bool isPacketDataDisabled() const { return m_disablePacketData; }
+        /**
+         * @brief Sets the flag indicating whether packet data will be passed.
+         * @param disable Flag to disable packet data.
+         */
+        void setDisablePacketData(bool disable) { m_disablePacketData = disable; }
+
+        /**
          * @brief Set whether or not this peer has NAK fall-over enabled, and the amount of NAKs that will cause 
          * this peer to fall over (restart).
          * @param enabled Flag to enable NAK fall-over.
@@ -416,6 +427,8 @@ namespace network
         ThreadPool m_threadPool;
 
         uint32_t m_prevSpanningTreeChildren;
+
+        bool m_disablePacketData;
 
         bool m_nakFallOver;
         uint32_t m_nakFallOverCount;

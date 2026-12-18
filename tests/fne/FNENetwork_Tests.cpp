@@ -14,6 +14,9 @@
 #include "fne/HostFNE.h"
 #include "fne/network/callhandler/TagAnalogData.h"
 #include "fne/network/callhandler/TagP25Data.h"
+#include "fne/network/callhandler/TagDMRData.h"
+#include "fne/network/callhandler/packetdata/DMRPacketData.h"
+#include "common/dmr/data/DataHeader.h"
 #include "fne/network/callhandler/packetdata/P25PacketData.h"
 #include "common/p25/P25Defines.h"
 #include "common/p25/data/DataHeader.h"
@@ -2042,6 +2045,77 @@ namespace {
         ::memset(block, 0x00U, P25_PDU_FEC_LENGTH_BYTES);
         header.encode(block);
     }
+}
+
+TEST_CASE("FNE upstream packet data defaults to enabled and can be toggled",
+    "[fne][network][packet-data][upstream]")
+{
+    network::PeerNetwork upstream("127.0.0.1", 62041U, 0U, 888888U,
+        "test-password", true, false, true, true, true, true, true, true,
+        true, true, false, false);
+    CHECK_FALSE(upstream.isPacketDataDisabled());
+    upstream.setDisablePacketData(true);
+    CHECK(upstream.isPacketDataDisabled());
+    upstream.setDisablePacketData(false);
+    CHECK_FALSE(upstream.isPacketDataDisabled());
+}
+
+TEST_CASE("FNE packet data receive filtering applies only to the disabled upstream",
+    "[fne][network][dmr][p25][packet-data][upstream]")
+{
+    constexpr uint32_t PEER_ID = 888888U;
+    constexpr uint32_t OTHER_PEER_ID = 777777U;
+    constexpr uint32_t STREAM_ID = 4242U;
+    FNEHarness harness;
+    network::PeerNetwork upstream("127.0.0.1", 62041U, 0U, PEER_ID,
+        "test-password", true, false, true, true, true, true, true, true,
+        true, true, false, false);
+    // Keep relay destinations inactive: this test exercises reception without UDP I/O.
+    upstream.enable(false);
+    FNETestHooks::setUpstreamPeer(harness.host, PEER_ID, &upstream);
+    std::shared_ptr<void> cleanup(nullptr, [&](void*) {
+        FNETestHooks::setUpstreamPeer(harness.host, PEER_ID, nullptr);
+    });
+
+    std::vector<uint8_t> frame;
+    bool p25 = false;
+    SECTION("DMR valid group response header") {
+        frame.resize(55U, 0U);
+        SET_UINT24(9051U, frame.data(), 5U);
+        SET_UINT24(9052U, frame.data(), 8U);
+        frame[15U] = 0x20U | dmr::defines::DataType::DATA_HEADER;
+        dmr::data::DataHeader header;
+        header.setGI(true);
+        header.setDPF(dmr::defines::DPF::RESPONSE);
+        header.setSrcId(9051U);
+        header.setDstId(9052U);
+        header.setBlocksToFollow(0U);
+        header.encode(frame.data() + 20U);
+    }
+    SECTION("P25 valid response header") {
+        p25 = true;
+        uint8_t block[p25::defines::P25_PDU_FEC_LENGTH_BYTES];
+        p25ResponseHeader(p25::defines::PDUAckClass::ACK, p25::defines::PDUAckType::ACK, 0U, block);
+        frame = p25PDUNetworkFrame(0U, 0U, block);
+    }
+
+    auto receive = [&](uint32_t peerId, bool fromUpstream) {
+        if (p25) {
+            return harness.traffic.p25TrafficHandler()->packetData()->processFrame(
+                frame.data(), uint32_t(frame.size()), peerId, 0U, STREAM_ID, fromUpstream);
+        }
+        return harness.traffic.dmrTrafficHandler()->packetData()->processFrame(
+            frame.data(), uint32_t(frame.size()), peerId, 0U, STREAM_ID, fromUpstream);
+    };
+
+    REQUIRE(receive(PEER_ID, true));
+    upstream.setDisablePacketData(true);
+    CHECK_FALSE(receive(PEER_ID, true));
+    CHECK_FALSE(receive(PEER_ID, true));
+    CHECK(receive(OTHER_PEER_ID, true));
+    CHECK(receive(PEER_ID, false));
+    upstream.setDisablePacketData(false);
+    CHECK(receive(PEER_ID, true));
 }
 
 TEST_CASE("FNE P25 PDU assembly recovers from a response missing its data block",

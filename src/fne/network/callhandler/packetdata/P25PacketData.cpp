@@ -143,6 +143,14 @@ bool P25PacketData::processFrame(const uint8_t* data, uint32_t len, uint32_t pee
     if (blockLength == 0U)
         return false;
 
+    // check if packet data is disabled for upstream peers
+    if (fromUpstream) {
+        if (m_network->m_host->m_peerNetworks.find(peerId) != m_network->m_host->m_peerNetworks.end() &&
+            m_network->m_host->m_peerNetworks[peerId]->isPacketDataDisabled()) {
+            return false;
+        }
+    }
+
     auto it = std::find_if(m_status.begin(), m_status.end(), [&](StatusMapPair x) { return x.second->peerId == peerId; });
     if (it == m_status.end()) {
         // create a new status entry
@@ -1385,6 +1393,11 @@ void P25PacketData::dispatchToFNE(uint32_t peerId)
             if (dstPeerId != peerId && selectedPeer(dstPeerId)) {
                 // skip peer if it isn't enabled
                 if (!peer.second->isEnabled()) {
+                    continue;
+                }
+
+                // skip peer if packet data is disabled
+                if (peer.second->isPacketDataDisabled()) {
                     continue;
                 }
 

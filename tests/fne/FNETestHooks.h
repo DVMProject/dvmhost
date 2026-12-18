@@ -32,6 +32,14 @@
 class FNETestHooks {
 public:
     /**
+     * @brief Registers or removes a non-owning upstream peer for packet-data tests.
+     * @param host Host whose upstream map is updated.
+     * @param peerId Upstream map key.
+     * @param peer Peer kept alive until removal; nullptr removes the entry.
+     */
+    static void setUpstreamPeer(HostFNE& host, uint32_t peerId, network::PeerNetwork* peer);
+
+    /**
      * @brief Select an isolated provisioning repository, peer ACL, and metadata port for integration tests.
      * @param metadata Metadata server to configure before opening.
      * @param traffic Traffic server whose peer ACL is used; non-owning.

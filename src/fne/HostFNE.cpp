@@ -902,6 +902,8 @@ bool HostFNE::createPeerNetworks()
             uint32_t sysId = (uint32_t)::strtoul(systemConf["sysId"].as<std::string>("001").c_str(), NULL, 16);
             sysId = p25::P25Utils::sysId(sysId);
 
+            bool disablePacketData = peerConf["disablePacketData"].as<bool>(false);
+
             bool nakFallOver = peerConf["nakFallOver"].as<bool>(false);
             uint32_t nakFallOverCount = peerConf["nakFallOverCount"].as<uint32_t>(50U);
 
@@ -928,6 +930,7 @@ bool HostFNE::createPeerNetworks()
             network->setRadioAliasLookups(m_ridAliasLookup);
             network->setPeerLookups(m_peerListLookup);
             network->setPeerReplicationSaveACL(m_peerReplicaSavesACL);
+            network->setDisablePacketData(disablePacketData);
             network->setNakFallOver(nakFallOver, nakFallOverCount);
             if (encrypted) {
                 network->setPresharedKey(presharedKey);

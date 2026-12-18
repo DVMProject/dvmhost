@@ -40,6 +40,16 @@ bool g_promiscuousHub = false;
 //  Public Class Members
 // ---------------------------------------------------------------------------
 
+/* Registers or removes a non-owning upstream peer for packet-data tests. */
+
+void FNETestHooks::setUpstreamPeer(HostFNE& host, uint32_t peerId, PeerNetwork* peer)
+{
+    if (peer != nullptr)
+        host.m_peerNetworks[peerId] = peer;
+    else
+        host.m_peerNetworks.erase(peerId);
+}
+
 /* Determines whether an outbound P25 PDU requires a new LLC send sequence. */
 
 bool FNETestHooks::p25RequiresSendSequence(uint8_t format, bool retransmit)
