@@ -1801,7 +1801,6 @@ void ModemV24::convertToAirV24(const uint8_t *data, uint32_t length)
 
             if (m_rxCall->errors > 0U) {
                 LogWarning(LOG_MODEM, P25_DFSI_LDU1_STR ", V.24, errs = %u/1233 (%.1f%%)", m_rxCall->errors, float(m_rxCall->errors) / 12.33F);
-                m_rxCall->errors = 0U;
             }
 
             lc::LC lc = lc::LC();
@@ -1887,10 +1886,12 @@ void ModemV24::convertToAirV24(const uint8_t *data, uint32_t length)
             buffer[0U] = modem::TAG_DATA;
             buffer[1U] = 0x01U;
 
-            buffer[217U] = (m_rxCall->errors >> 8) & 0xFFU;
-            buffer[218U] = (m_rxCall->errors >> 0) & 0xFFU;
+            // append the reported voice error count after the LDU payload (read by Control::processFrame())
+            buffer[218U] = (m_rxCall->errors >> 8) & 0xFFU;
+            buffer[219U] = (m_rxCall->errors >> 0) & 0xFFU;
 
             storeConvertedRx(buffer, P25_LDU_FRAME_LENGTH_BYTES + 4U);
+            m_rxCall->errors = 0U;
 
             m_rxCall->resetLDU1State();
         }
@@ -1959,7 +1960,6 @@ void ModemV24::convertToAirV24(const uint8_t *data, uint32_t length)
 
             if (m_rxCall->errors > 0U) {
                 LogWarning(LOG_MODEM, P25_DFSI_LDU2_STR ", V.24, errs = %u/1233 (%.1f%%)", m_rxCall->errors, float(m_rxCall->errors) / 12.33F);
-                m_rxCall->errors = 0U;
             }
 
             lc::LC lc = lc::LC();
@@ -2020,10 +2020,12 @@ void ModemV24::convertToAirV24(const uint8_t *data, uint32_t length)
             buffer[0U] = modem::TAG_DATA;
             buffer[1U] = 0x01U;
 
-            buffer[217U] = (m_rxCall->errors >> 8) & 0xFFU;
-            buffer[218U] = (m_rxCall->errors >> 0) & 0xFFU;
+            // append the reported voice error count after the LDU payload (read by Control::processFrame())
+            buffer[218U] = (m_rxCall->errors >> 8) & 0xFFU;
+            buffer[219U] = (m_rxCall->errors >> 0) & 0xFFU;
 
             storeConvertedRx(buffer, P25_LDU_FRAME_LENGTH_BYTES + 4U);
+            m_rxCall->errors = 0U;
 
             m_rxCall->resetLDU2State();
         }
@@ -2562,7 +2564,6 @@ void ModemV24::convertToAirTIA(const uint8_t *data, uint32_t length)
 
                 if (m_rxCall->errors > 0U) {
                     LogWarning(LOG_MODEM, P25_DFSI_LDU1_STR ", TIA, errs = %u/1233 (%.1f%%)", m_rxCall->errors, float(m_rxCall->errors) / 12.33F);
-                    m_rxCall->errors = 0U;
                 }
 
                 lc::LC lc = lc::LC();
@@ -2648,10 +2649,12 @@ void ModemV24::convertToAirTIA(const uint8_t *data, uint32_t length)
                 buffer[0U] = modem::TAG_DATA;
                 buffer[1U] = 0x01U;
 
-                buffer[217U] = (m_rxCall->errors >> 8) & 0xFFU;
-                buffer[218U] = (m_rxCall->errors >> 0) & 0xFFU;
+                // append the reported voice error count after the LDU payload (read by Control::processFrame())
+                buffer[218U] = (m_rxCall->errors >> 8) & 0xFFU;
+                buffer[219U] = (m_rxCall->errors >> 0) & 0xFFU;
 
-                storeConvertedRx(buffer, P25_LDU_FRAME_LENGTH_BYTES + 2U);
+                storeConvertedRx(buffer, P25_LDU_FRAME_LENGTH_BYTES + 4U);
+                m_rxCall->errors = 0U;
 
                 m_rxCall->resetLDU1State();
             }
@@ -2720,7 +2723,6 @@ void ModemV24::convertToAirTIA(const uint8_t *data, uint32_t length)
 
                 if (m_rxCall->errors > 0U) {
                     LogWarning(LOG_MODEM, P25_DFSI_LDU2_STR ", TIA, errs = %u/1233 (%.1f%%)", m_rxCall->errors, float(m_rxCall->errors) / 12.33F);
-                    m_rxCall->errors = 0U;
                 }
 
                 m_rxCall->ldu2N = 0U;
@@ -2783,10 +2785,12 @@ void ModemV24::convertToAirTIA(const uint8_t *data, uint32_t length)
                 buffer[0U] = modem::TAG_DATA;
                 buffer[1U] = 0x01U;
 
-                buffer[217U] = (m_rxCall->errors >> 8) & 0xFFU;
-                buffer[218U] = (m_rxCall->errors >> 0) & 0xFFU;
+                // append the reported voice error count after the LDU payload (read by Control::processFrame())
+                buffer[218U] = (m_rxCall->errors >> 8) & 0xFFU;
+                buffer[219U] = (m_rxCall->errors >> 0) & 0xFFU;
 
-                storeConvertedRx(buffer, P25_LDU_FRAME_LENGTH_BYTES + 2U);
+                storeConvertedRx(buffer, P25_LDU_FRAME_LENGTH_BYTES + 4U);
+                m_rxCall->errors = 0U;
 
                 m_rxCall->resetLDU2State();
             }
