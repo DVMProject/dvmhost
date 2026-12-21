@@ -789,6 +789,10 @@ void HostTestHooks::p25WriteRFChannelRelease(p25::Control& control, bool group,
 
 uint32_t HostTestHooks::p25RFLastDstId(const p25::Control& control) { return control.m_rfLastDstId; }
 
+/* Gets the voice errors accumulated for the current P25 RF call. */
+
+uint32_t HostTestHooks::p25RFErrs(const p25::Control& control) { return control.m_voice->m_rfErrs; }
+
 /* Forces P25 control network state and last IDs. */
 
 void HostTestHooks::p25SetNetState(p25::Control& control, RPT_NET_STATE netState, uint32_t srcId, uint32_t dstId)

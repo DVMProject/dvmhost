@@ -99,6 +99,11 @@ bool Voice::process(uint8_t* data, uint32_t len)
 {
     assert(data != nullptr);
 
+    // take the voice error count a DFSI modem reported for this frame before any call start
+    // handling below (resetRF(), new call state) can clear it
+    uint32_t dfsiReportedErrs = m_dfsiReportedErrs;
+    m_dfsiReportedErrs = 0U;
+
     // Decode the NID
     bool valid = m_p25->m_nid.decode(data + 2U);
     if (!valid) {
@@ -804,9 +809,9 @@ bool Voice::process(uint8_t* data, uint32_t len)
             // regenerate audio
             uint32_t errors = m_audio.process(data + 2U);
             if (m_p25->m_isModemDFSI) {
-                errors = m_dfsiReportedErrs; // because the errors will have been "corrected" by the encoders
-                                             // within ModemV24 we should use the reported errors from the modem
-                                             // and not the audio vectors detected errors
+                errors = dfsiReportedErrs; // because the errors will have been "corrected" by the encoders
+                                           // within ModemV24 we should use the reported errors from the modem
+                                           // and not the audio vectors detected errors
             }
 
             // replace audio with silence in cases where the error rate
@@ -926,9 +931,9 @@ bool Voice::process(uint8_t* data, uint32_t len)
             // regenerate audio
             uint32_t errors = m_audio.process(data + 2U);
             if (m_p25->m_isModemDFSI) {
-                errors = m_dfsiReportedErrs; // because the errors will have been "corrected" by the encoders
-                                             // within ModemV24 we should use the reported errors from the modem
-                                             // and not the audio vectors detected errors
+                errors = dfsiReportedErrs; // because the errors will have been "corrected" by the encoders
+                                           // within ModemV24 we should use the reported errors from the modem
+                                           // and not the audio vectors detected errors
             }
 
             // replace audio with silence in cases where the error rate

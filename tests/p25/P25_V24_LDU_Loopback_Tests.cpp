@@ -40,6 +40,18 @@
 #undef private
 #undef protected
 
+#include "common/lookups/ChannelLookup.h"
+#include "common/lookups/IdenTableLookup.h"
+#include "common/lookups/RSSIInterpolator.h"
+#include "common/lookups/RadioIdLookup.h"
+#include "common/lookups/RadioAliasLookup.h"
+#include "common/lookups/TalkgroupRulesLookup.h"
+#include "common/network/NetRPC.h"
+#include "host/p25/Control.h"
+#include "host/HostTestHooks.h"
+
+extern ::network::NetRPC* g_RPC;
+
 using namespace modem;
 using namespace p25;
 using namespace p25::defines;
@@ -222,4 +234,80 @@ TEST_CASE("V.24 loopback LDU1 carries the voice errors the Quantar reported", "[
         INFO("LDU " << i);
         CHECK(r.reportedErrors[i] == ((i & 1U) ? 0U : injected));
     }
+}
+
+TEST_CASE("V.24 reported voice errors reach the P25 call totals, including the call's first LDU1", "[p25][dfsi][v24][v24-loopback]")
+{
+    const uint8_t injected = 3U;
+    const uint32_t superframes = 4U;
+
+    ::network::NetRPC rpc("127.0.0.1", 1U, 0U, "test", false);
+    g_RPC = &rpc;
+
+    ::lookups::ChannelLookup chLookup;
+    ::lookups::RadioIdLookup ridLookup("", 0U, false, false);
+    ::lookups::RadioAliasLookup ridAliasLookup("", 0U, false);
+    ::lookups::TalkgroupRulesLookup tidLookup("", 0U, false, false);
+    ::lookups::IdenTableLookup idenLookup("", 0U);
+    ::lookups::RSSIInterpolator rssiMapper;
+    ridAliasLookup.clear();
+
+    // the modem owns and deletes its port; the P25 controller treats a ModemV24 as a DFSI modem
+    ModemV24 v24(new modem::port::ModemNullPort(), true, QUEUE_SIZE, QUEUE_SIZE, false, 200U, false, false, false, false);
+    v24.setP25NAC(TEST_NAC);
+
+    {
+        p25::Control control(true, TEST_NAC, 1U, 4096U, &v24, nullptr, 5U, 2U, false, &chLookup, &ridLookup, &ridAliasLookup,
+            &tidLookup, &idenLookup, &rssiMapper, false, false, false, false, false);
+
+        uint8_t imbe[9U][RAW_IMBE_LENGTH_BYTES];
+        uint8_t sent[P25_LDU_FRAME_LENGTH_BYTES + 2U];
+        uint8_t rx[P25_PDU_FRAME_LENGTH_BYTES + 8U];
+
+        uint32_t ldu1Seen = 0U;
+        std::vector<uint32_t> totalsAfterLDU1;
+
+        for (uint32_t sf = 0U; sf < superframes * 2U; sf++) {
+            DUID::E duid = (sf & 1U) ? DUID::LDU2 : DUID::LDU1;
+            for (uint32_t n = 0U; n < 9U; n++)
+                for (uint32_t i = 0U; i < RAW_IMBE_LENGTH_BYTES; i++)
+                    imbe[n][i] = nextByte();
+
+            buildLDU(sent, duid, imbe);
+            v24.convertFromAirV24(sent, P25_LDU_FRAME_LENGTH_BYTES + 2U, false);
+            loopTxToRx(v24, injected);
+
+            uint32_t len;
+            while ((len = v24.readP25Frame(rx)) > 0U) {
+                bool isLDU1 = false;
+                NID nid(TEST_NAC);
+                if (len >= P25_LDU_FRAME_LENGTH_BYTES + 2U && nid.decode(rx + 2U))
+                    isLDU1 = (nid.getDUID() == DUID::LDU1);
+
+                control.processFrame(rx, len);
+
+                if (isLDU1) {
+                    ldu1Seen++;
+                    totalsAfterLDU1.push_back(HostTestHooks::p25RFErrs(control));
+                }
+            }
+
+            // simplex controller should not repeat anything, but never loop its output back as received audio
+            v24.m_txP25Queue.clear();
+        }
+
+        std::string summary = "LDU1s processed: " + std::to_string(ldu1Seen) + ", call error total after each LDU1:";
+        for (uint32_t t : totalsAfterLDU1)
+            summary += " " + std::to_string(t);
+        WARN(summary);
+
+        REQUIRE(HostTestHooks::p25RFState(control) == RS_RF_AUDIO);
+        REQUIRE(ldu1Seen == superframes);
+        for (size_t i = 0U; i < totalsAfterLDU1.size(); i++) {
+            INFO("after LDU1 #" << (i + 1U) << " of the call");
+            CHECK(totalsAfterLDU1[i] == injected * (i + 1U));
+        }
+    }
+
+    g_RPC = nullptr;
 }

@@ -558,6 +558,12 @@ public:
      */
     static uint32_t p25RFLastDstId(const p25::Control& control);
     /**
+     * @brief Gets the voice errors accumulated for the current P25 RF call.
+     * @param control P25 control instance.
+     * @returns uint32_t RF call voice error count.
+     */
+    static uint32_t p25RFErrs(const p25::Control& control);
+    /**
      * @brief Forces P25 control network state and last IDs for targeted recovery-path tests.
      * @param control P25 control instance.
      * @param netState Network state to set.
