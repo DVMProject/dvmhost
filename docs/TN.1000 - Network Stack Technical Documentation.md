@@ -644,6 +644,8 @@ The DVM protocol uses a two-level opcode system for message routing and handling
 | 0x7F | NAK | Negative acknowledgment |
 | 0x80 | KEY_KEK_REQ | Encryption key LLA/UKEK request |
 | 0x81 | KEY_KEK_RSP | Encryption key LLA/UKEK response |
+| 0x82 | MULTI_KEY_REQ | Request up to 16 TEKs for one algorithm |
+| 0x83 | MULTI_KEY_RSP | Return one TEK keyset, possibly a partial response |
 | 0x84 | SUBSCRIBER_OP | Subscriber operation query/control |
 | 0x85 | RADIO_ALIAS_SYNC | Radio alias synchronization |
 | 0x86 | PROVISION | One-shot peer configuration provisioning; see [contract](REMOTE_PROVISIONING.md) |
@@ -3474,6 +3476,32 @@ outstanding. The replica matches replies by algorithm ID and key ID, regardless
 of arrival order, and forwards each reply once to each waiting session. A retry
 refreshes that session's 10-second timeout for the same pair. Reconnecting with
 the same peer ID does not transfer pending requests to the new session.
+
+**Batched TEK requests.** Each FNE in the request path must support
+`MULTI_KEY_REQ` and `MULTI_KEY_RSP`. Both functions use subfunction `NOP`
+and the same 11-byte reserved prefix. All multi-byte fields are big-endian.
+
+`MULTI_KEY_REQ` contains one KMM Modify Key command at offset 11. Set the source
+LLID to the requesting RID, subject to the same policy as `KEY_REQ`. Use no
+decryption instructions, a zero command KID and keyset ID, and matching command
+and keyset algorithm IDs (neither zero nor clear).
+
+The keyset contains 1 to 16 unnamed TEK entries with distinct, nonzero KIDs.
+Set each SLN and the keyset key length to zero. Requests carry IDs only, never
+key material. Each entry is five bytes (format, SLN, KID). Including the prefix
+and KMM trailing reserved byte, the request length is 30 + 5N bytes for N IDs.
+For the single-key `KEY_REQ` opcode, the KID remains in the command instead.
+
+`MULTI_KEY_RSP` contains one KMM Modify Key command at offset 11 with 1 to 16
+unnamed TEKs of one algorithm and length. The command and keyset algorithm IDs
+must match. Each entry uses the existing peer wrapping policy. Including the
+KMM trailing reserved byte, payload length is 30 + N * (5 + key length).
+
+Authorization is per KID. Denied or unavailable keys are omitted, not replaced
+with empty keys. Match results by algorithm and KID, not position or packet count.
+A replica can reply with local keys immediately and forward unresolved permitted
+IDs as a batch to its upstream master. The same pending
+session and expiry rules apply. A single-key requester always receives `KEY_RSP`.
 
 Subscriber operations use a fixed subscriber-operation envelope followed by an
 operation-specific body. The subfunction distinguishes result query, P25 subscriber

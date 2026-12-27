@@ -71,6 +71,8 @@ namespace network
 
             KEY_KEK_REQ = 0x80U,                    //!< Encryption Key LLA/UKEK Request
             KEY_KEK_RSP = 0x81U,                    //!< Encryption Key LLA/UKEK Response
+            MULTI_KEY_REQ = 0x82U,                  //!< Batched TEK request
+            MULTI_KEY_RSP = 0x83U,                  //!< Batched TEK response
 
             SUBSCRIBER_OP = 0x84U,                  //!< Subscriber Operation Query Function
             RADIO_ALIAS_SYNC = 0x85U,               //!< Radio Alias List Sync

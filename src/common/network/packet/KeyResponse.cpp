@@ -18,22 +18,25 @@ using namespace network;
 //  Public Class Members
 // ---------------------------------------------------------------------------
 
-/* Handles NET_FUNC::KEY_RSP packets. */
+/* Handles KEY_RSP and MULTI_KEY_RSP packets. */
 
 bool Network::PacketHandler::keyResponse(Network* network, uint32_t peerId, uint32_t streamId, uint64_t now,
     const frame::RTPFNEHeader& fneHeader, const frame::RTPHeader& rtpHeader, const uint8_t* buffer, int length)
 {
-    (void)peerId;
     (void)streamId;
     (void)now;
-    (void)fneHeader;
     (void)rtpHeader;
-    (void)length;
 
-    if (network->m_enabled) {
+    const bool multi = fneHeader.getFunction() == NET_FUNC::MULTI_KEY_RSP;
+    if (multi && (peerId != network->m_peerId || network->m_status != NET_STAT_RUNNING ||
+        fneHeader.getSubFunction() != NET_SUBFUNC::NOP || !network->m_keysetRespCallback ||
+        !BaseNetwork::validMultiKeyPacket(fneHeader.getFunction(), buffer, length)))
+        return false;
+
+    if (network->m_enabled && length >= BaseNetwork::MIN_KEY_KMM_LENGTH) {
         using namespace p25::kmm;
 
-        std::unique_ptr<KMMFrame> frame = KMMFactory::create(buffer + 11U);
+        std::unique_ptr<KMMFrame> frame = KMMFactory::create(buffer + BaseNetwork::KMM_PREFIX_LENGTH);
         if (frame == nullptr) {
             LogWarning(LOG_NET, "PEER %u, undecodable KMM frame from master", network->m_peerId);
             return false;
@@ -45,7 +48,12 @@ bool Network::PacketHandler::keyResponse(Network* network, uint32_t peerId, uint
                 KMMModifyKey* modifyKey = static_cast<KMMModifyKey*>(frame.get());
                 if (modifyKey->getAlgId() > 0U) {
                     KeysetItem ks = modifyKey->getKeysetItem();
-                    if (ks.keys().size() > 0U) {
+                    if (network->m_keysetRespCallback && network->m_passKeysWithNoPresharedKey) {
+                        // Replica keys are already wrapped for the destination, not this hop.
+                        if (multi || ks.keys().size() == 1U)
+                            network->m_keysetRespCallback(ks, modifyKey->getDecryptInfoFmt() == KMM_DECRYPT_PEER_ENC);
+                    }
+                    else if (!multi && ks.keys().size() > 0U) {
                         // fetch first key (a master response should never really send back more then one key)
                         KeyItem ki = ks.keys()[0];
                         LogInfoEx(LOG_NET, "PEER %u, master reported enc. key, algId = $%02X, kID = $%04X", network->m_peerId,
@@ -77,9 +85,6 @@ bool Network::PacketHandler::keyResponse(Network* network, uint32_t peerId, uint
                                     LogWarning(LOG_NET, "PEER %u, unknown algorithm ID $%02X, unable to determine key length", network->m_peerId, ks.algId());
                                     break;
                                 }
-
-                                if (network->m_debug)
-                                    Utils::dump(1U, "Network::clock(), Key", key, keyLength);
 
                                 if (key != nullptr) {
                                     ki.setKey(key, keyLength);

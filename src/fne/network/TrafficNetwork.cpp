@@ -8,6 +8,7 @@
  *
  */
 #include "fne/Defines.h"
+#include "common/AESCrypto.h"
 #include "common/p25/kmm/KMMFactory.h"
 #include "common/json/json.h"
 #include "common/Log.h"
@@ -1132,18 +1133,6 @@ void TrafficNetwork::clock(uint32_t ms)
                     // perform peer replica maintainence tasks
                     if (peer.second->isEnabled() && peer.second->getRemotePeerId() > 0U &&
                         peer.second->isReplica()) {
-                        // attach key response handlers if not already attached
-                        if (!peer.second->getAttachedKeyRSPHandler()) {
-                            peer.second->setAttachedKeyRSPHandler(true); // this is the only place this should happen
-                            peer.second->setKeyResponseCallback([=](p25::kmm::KeyItem ki, uint8_t algId, uint8_t keyLength) {
-                                processTEKResponse(&ki, algId, keyLength);
-                            });
-
-                            peer.second->setKEKKeyResponseCallback([=](uint32_t srcId, p25::kmm::KeyItem ki, uint8_t algId, uint8_t keyLength) {
-                                processKEKResponse(srcId, &ki, algId, keyLength);
-                            });
-                        }
-
                         if (peerCount() > 0U) {
                             json::array peers = json::array();
                             for (const auto& entry : peersSnapshot()) {
@@ -1410,8 +1399,19 @@ bool TrafficNetwork::resetPeer(uint32_t peerId)
 
 /* Helper to set the master is upstream peer replica flag. */
 
-void TrafficNetwork::setPeerReplica(bool replica)
+void TrafficNetwork::setPeerReplica(bool replica, PeerNetwork* upstream)
 {
+    // Install callbacks when the replica is identified, before the first downstream request.
+    if (replica && upstream != nullptr && !upstream->getAttachedKeyRSPHandler()) {
+        upstream->setKeysetResponseCallback([this](p25::kmm::KeysetItem keys, bool wrapped) {
+            processTEKResponse(keys, wrapped);
+        });
+        upstream->setKEKKeyResponseCallback([this](uint32_t rsi, p25::kmm::KeyItem ki, uint8_t algId, uint8_t keyLength) {
+            processKEKResponse(rsi, &ki, algId, keyLength);
+        });
+        upstream->setAttachedKeyRSPHandler(true);
+    }
+
     if (!m_isReplica && replica) {
         LogInfoEx(LOG_MASTER, "Set as upstream peer replica, receiving ACL updates from upstream master");
     }
@@ -1741,6 +1741,7 @@ void TrafficNetwork::processNetworkRx(NetPacketRequest* req)
                 { NET_FUNC::INCALL_CTRL, &TrafficNetwork::PacketHandler::inCallControl },
 
                 { NET_FUNC::KEY_REQ, &TrafficNetwork::PacketHandler::keyRequest },
+                { NET_FUNC::MULTI_KEY_REQ, &TrafficNetwork::PacketHandler::keyRequest },
                 { NET_FUNC::KEY_KEK_REQ, &TrafficNetwork::PacketHandler::kekKeyRequest },
             };
 
@@ -3568,18 +3569,6 @@ bool TrafficNetwork::requestUpstreamTEK(uint16_t kid, uint8_t algId, uint32_t re
         if (upstream == nullptr || !upstream->isEnabled() || !upstream->isReplica())
             continue;
 
-        // attach key response handlers if not already attached
-        if (!upstream->getAttachedKeyRSPHandler()) {
-            upstream->setAttachedKeyRSPHandler(true);
-            upstream->setKeyResponseCallback([this](p25::kmm::KeyItem ki, uint8_t responseAlgId, uint8_t keyLength) {
-                processTEKResponse(&ki, responseAlgId, keyLength);
-            });
-
-            upstream->setKEKKeyResponseCallback([this](uint32_t rsi, p25::kmm::KeyItem ki, uint8_t responseAlgId, uint8_t keyLength) {
-                processKEKResponse(rsi, &ki, responseAlgId, keyLength);
-            });
-        }
-
         sent = upstream->writeKeyReq(kid, algId, requestingRSI) || sent;
     }
     return sent;
@@ -3595,18 +3584,6 @@ bool TrafficNetwork::requestUpstreamUKEK(uint32_t rsi)
         if (upstream == nullptr || !upstream->isEnabled() || !upstream->isReplica())
             continue;
 
-        // attach key response handlers if not already attached
-        if (!upstream->getAttachedKeyRSPHandler()) {
-            upstream->setAttachedKeyRSPHandler(true);
-            upstream->setKeyResponseCallback([this](p25::kmm::KeyItem ki, uint8_t responseAlgId, uint8_t keyLength) {
-                processTEKResponse(&ki, responseAlgId, keyLength);
-            });
-
-            upstream->setKEKKeyResponseCallback([this](uint32_t responseRSI, p25::kmm::KeyItem ki, uint8_t responseAlgId, uint8_t keyLength) {
-                processKEKResponse(responseRSI, &ki, responseAlgId, keyLength);
-            });
-        }
-
         sent = upstream->writeUKEKReq(rsi) || sent;
     }
     return sent;
@@ -3614,14 +3591,14 @@ bool TrafficNetwork::requestUpstreamUKEK(uint32_t rsi)
 
 /* A retry refreshes the same request without displacing other keys for the peer. */
 
-bool TrafficNetwork::queueReplicaTEKRequest(const PeerConnectionPtr& connection, uint8_t algId, uint16_t kId)
+bool TrafficNetwork::queueReplicaTEKRequest(const PeerConnectionPtr& connection, uint8_t algId, uint16_t kId, bool multi)
 {
     const uint32_t peerId = connection->id();
     std::lock_guard<std::mutex> lock(m_keyQueueMutex);
     if (findPeer(peerId) != connection)
         return false;
 
-    m_peerReplicaKeyQueue[{ algId, kId }][peerId] = { connection, std::chrono::steady_clock::now() + REPLICA_TEK_REQUEST_TIMEOUT };
+    m_peerReplicaKeyQueue[{ algId, kId }][peerId] = { connection, std::chrono::steady_clock::now() + REPLICA_TEK_REQUEST_TIMEOUT, multi };
     return true;
 }
 
@@ -3650,78 +3627,93 @@ void TrafficNetwork::expireTEKRequests(std::chrono::steady_clock::time_point now
 ** Internal KMM Callback.
 */
 
-/* Helper to process a FNE KMM TEK response. */
+/* Claim replies by algorithm and KID, then group only the keys requested by each session. */
 
-void TrafficNetwork::processTEKResponse(p25::kmm::KeyItem* rspKi, uint8_t algId, uint8_t keyLength)
+void TrafficNetwork::processTEKResponse(p25::kmm::KeysetItem keys, bool wrapped)
+{
+    using namespace p25::kmm;
+
+    const uint8_t algId = keys.algId();
+    std::map<PeerConnectionPtr, KeysetItem> batches;
+    for (const auto& key : keys.keys()) {
+        LogInfoEx(LOG_PEER, "upstream master enc. key, algId = $%02X, kID = $%04X", algId, key.kId());
+
+        if (m_p25OTARService != nullptr)
+            m_p25OTARService->cacheUpstreamTEK(key, algId, keys.keyLength());
+
+        TEKRequesters requesters;
+        {
+            std::lock_guard<std::mutex> lock(m_keyQueueMutex);
+            auto it = m_peerReplicaKeyQueue.find({ algId, key.kId() });
+            if (it == m_peerReplicaKeyQueue.end())
+                continue;
+
+            requesters = std::move(it->second);
+            m_peerReplicaKeyQueue.erase(it);
+        }
+
+        for (const auto& entry : requesters) {
+            PeerConnectionPtr connection = entry.second.connection.lock();
+            if (connection == nullptr || entry.second.expiresAt <= std::chrono::steady_clock::now())
+                continue;
+
+            KeysetItem single;
+            KeysetItem& response = entry.second.multi ? batches[connection] : single;
+            response.algId(algId);
+            response.keyLength(keys.keyLength());
+            response.push_back(key);
+            if (!entry.second.multi)
+                writeTEKResponse(connection, response, wrapped, false);
+        }
+    }
+
+    for (const auto& batch : batches)
+        writeTEKResponse(batch.first, batch.second, wrapped, true);
+}
+
+/* Both response opcodes use the same KMM wrapping and session checks. */
+
+void TrafficNetwork::writeTEKResponse(const PeerConnectionPtr& connection, p25::kmm::KeysetItem keys, bool wrapped, bool multi)
 {
     using namespace p25::defines;
     using namespace p25::kmm;
 
-    if (rspKi == nullptr)
-        return;
-
-    LogInfoEx(LOG_PEER, "upstream master enc. key, algId = $%02X, kID = $%04X", algId, rspKi->kId());
-
-    if (m_p25OTARService != nullptr)
-        m_p25OTARService->cacheUpstreamTEK(*rspKi, algId, keyLength);
-
-    // Claim only this algorithm/KID pair. Do not hold the queue lock during peer writes.
-    TEKRequesters requesters;
-    {
-        std::lock_guard<std::mutex> lock(m_keyQueueMutex);
-        auto it = m_peerReplicaKeyQueue.find({ algId, rspKi->kId() });
-        if (it == m_peerReplicaKeyQueue.end())
+    if (m_kmfEncKeyRequest && !wrapped) {
+        if (m_kmfPresharedKey == nullptr)
             return;
 
-        requesters = std::move(it->second);
-        m_peerReplicaKeyQueue.erase(it);
+        crypto::AES aes(crypto::AESKeyLength::AES_256);
+        auto items = keys.keys();
+        for (auto& item : items) {
+            uint8_t plain[P25DEF::MAX_ENC_KEY_LENGTH_BYTES] = {};
+            item.getKey(plain);
+            UInt8Array encrypted(aes.encryptECB(plain, sizeof(plain), m_kmfPresharedKey));
+            if (!encrypted)
+                return;
+
+            item.setKey(encrypted.get(), P25DEF::MAX_ENC_KEY_LENGTH_BYTES);
+        }
+        keys.keys(items);
+        keys.keyLength(P25DEF::MAX_ENC_KEY_LENGTH_BYTES);
+        wrapped = true;
     }
 
-    for (const auto& entry : requesters) {
-        const uint32_t peerId = entry.first;
-        PeerConnectionPtr connection = entry.second.connection.lock();
-        if (connection != nullptr && entry.second.expiresAt > std::chrono::steady_clock::now()) {
-            uint8_t key[P25DEF::MAX_ENC_KEY_LENGTH_BYTES];
-            ::memset(key, 0x00U, P25DEF::MAX_ENC_KEY_LENGTH_BYTES);
-            rspKi->getKey(key);
+    keys.keysetId(1U);
+    KMMModifyKey response;
+    response.setDecryptInfoFmt(wrapped ? KMM_DECRYPT_PEER_ENC : KMM_DECRYPT_INSTRUCT_NONE);
+    response.setAlgId(keys.algId());
+    response.setKId(0U);
+    response.setKeysetItem(keys);
 
-            if (m_debug) {
-                LogDebugEx(LOG_HOST, "TrafficNetwork::processTEKResponse()", "keyLength = %u", keyLength);
-                Utils::dump(1U, "TrafficNetwork::processTEKResponse(), Key", key, P25DEF::MAX_ENC_KEY_LENGTH_BYTES);
-            }
+    uint8_t buffer[DATA_PACKET_LENGTH] = {};
+    response.encode(buffer + 11U);
 
-            // build response buffer
-            uint8_t buffer[DATA_PACKET_LENGTH];
-            ::memset(buffer, 0x00U, DATA_PACKET_LENGTH);
-
-            KMMModifyKey modifyKeyRsp = KMMModifyKey();
-            modifyKeyRsp.setDecryptInfoFmt(m_kmfEncKeyRequest ? KMM_DECRYPT_PEER_ENC : KMM_DECRYPT_INSTRUCT_NONE);
-            modifyKeyRsp.setAlgId(algId);
-            modifyKeyRsp.setKId(0U);
-
-            KeysetItem ks = KeysetItem();
-            ks.keysetId(1U);
-            ks.algId(algId);
-            ks.keyLength(keyLength);
-
-            p25::kmm::KeyItem ki = p25::kmm::KeyItem();
-            ki.keyFormat(KMM_KEY_FORMAT_TEK);
-            ki.kId(rspKi->kId());
-            ki.sln(rspKi->sln());
-            ki.setKey(key, keyLength);
-
-            ks.push_back(ki);
-            modifyKeyRsp.setKeysetItem(ks);
-
-            modifyKeyRsp.encode(buffer + 11U);
-
-            // Serialize with login so a reused peer ID cannot receive the previous session's reply.
-            std::lock_guard<std::mutex> peerGuard(getPeerStateLock(peerId));
-            if (findPeer(peerId) == connection && connection->connected()) {
-                writePeer(peerId, m_peerId, { NET_FUNC::KEY_RSP, NET_SUBFUNC::NOP }, buffer, modifyKeyRsp.fullLength() + 11U,
-                    RTP_END_OF_CALL_SEQ, createStreamId());
-            }
-        }
+    // Serialize with login so a reused peer ID cannot inherit another session's keys.
+    const uint32_t peerId = connection->id();
+    std::lock_guard<std::mutex> peerGuard(getPeerStateLock(peerId));
+    if (findPeer(peerId) == connection && connection->connected()) {
+        writePeer(peerId, m_peerId, { multi ? NET_FUNC::MULTI_KEY_RSP : NET_FUNC::KEY_RSP, NET_SUBFUNC::NOP },
+            buffer, response.fullLength() + 11U, RTP_END_OF_CALL_SEQ, createStreamId());
     }
 }
 

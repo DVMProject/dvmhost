@@ -22,6 +22,7 @@
 #include "common/p25/P25Defines.h"
 #include "common/p25/data/DataHeader.h"
 #include "common/p25/kmm/KMMModifyKey.h"
+#include "common/network/BaseNetwork.h"
 #include "fne/network/UnitRouteRegistry.h"
 #include "common/analog/AnalogDefines.h"
 #include "common/BitManipulation.h"
@@ -83,6 +84,32 @@ public:
         FNETestHooks::clearMetadataWriteCapture(metadata);
         FNETestHooks::clearSubscriberOperationProxyWrite(traffic);
         FNETestHooks::clearPeers(traffic);
+    }
+
+    /**
+     * @brief Creates a MULTI_KEY_REQ fixture with no key material.
+     * @param rid Source radio ID.
+     * @param algId Algorithm for all requested TEKs.
+     * @param kids IDs to encode, including invalid lists for boundary tests.
+     * @returns Network payload with the standard KMM prefix.
+     */
+    static std::vector<uint8_t> makeTEKBatch(uint32_t rid, uint8_t algId, const std::vector<uint16_t>& kids)
+    {
+        p25::kmm::KeysetItem keyset;
+        keyset.algId(algId);
+        for (uint16_t kid : kids) {
+            p25::kmm::KeyItem item;
+            item.kId(kid);
+            keyset.push_back(item);
+        }
+
+        p25::kmm::KMMModifyKey command;
+        command.setSrcLLId(rid);
+        command.setAlgId(algId);
+        command.setKeysetItem(keyset);
+        std::vector<uint8_t> packet(11U + command.fullLength(), 0U);
+        command.encode(packet.data() + 11U);
+        return packet;
     }
 
     std::string configFile;
@@ -1956,6 +1983,118 @@ TEST_CASE("FNE peer references remain valid after registry removal", "[fne][hook
     REQUIRE(retained->connectionState() == network::NET_STAT_RUNNING);
 }
 
+TEST_CASE("FNE multi-key requests use a bounded KMM Modify Key keyset", "[fne][network][tek]")
+{
+    using network::BaseNetwork;
+    using namespace network::NET_FUNC;
+
+    const auto packet = FNEHarness::makeTEKBatch(0x010203U, 0x84U, { 0x1234U, 0x5678U });
+    // Independent wire image: source RID, decryption instructions, then two ID-only TEKs.
+    std::vector<uint8_t> expected(11U, 0U);
+    expected.insert(expected.end(), {
+        0x13U, 0U, 26U, 0U, 0U, 0U, 0U, 1U, 2U, 3U,
+        0U, 0x84U, 0U, 0U, 0U, 0x84U, 0U, 2U,
+        0U, 0U, 0U, 0x12U, 0x34U,
+        0U, 0U, 0U, 0x56U, 0x78U, 0U
+    });
+    REQUIRE(packet == expected);
+    REQUIRE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, packet.data(), packet.size()));
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_RSP, packet.data(), packet.size()));
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(KEY_REQ, packet.data(), packet.size()));
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, nullptr, packet.size()));
+
+    for (int length = 0; length < static_cast<int>(packet.size()); ++length)
+        CHECK_FALSE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, packet.data(), length));
+
+    // Reject incorrect headers, key material, named keys and nonzero SLNs.
+    for (uint32_t offset : { 11U, 13U, 14U, 21U, 22U, 24U, 25U, 26U, 27U, 28U, 29U, 31U, 34U }) {
+        CAPTURE(offset);
+        auto invalid = packet;
+        invalid[offset] ^= 1U;
+        CHECK_FALSE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, invalid.data(), invalid.size()));
+    }
+
+    for (uint8_t algId : { 0U, 0x80U }) {
+        const auto invalid = FNEHarness::makeTEKBatch(1U, algId, { 1U });
+        CHECK_FALSE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, invalid.data(), invalid.size()));
+    }
+    for (const auto& ids : std::vector<std::vector<uint16_t>>{ {}, { 0U }, { 1U, 1U } }) {
+        const auto invalid = FNEHarness::makeTEKBatch(1U, 0x84U, ids);
+        CHECK_FALSE(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, invalid.data(), invalid.size()));
+    }
+
+    std::vector<uint16_t> ids;
+    for (uint16_t count = 1U; count <= 17U; ++count) {
+        CAPTURE(count);
+        ids.push_back(0xFFFFU - count + 1U);
+        const auto batch = FNEHarness::makeTEKBatch(0U, 0x84U, ids);
+        REQUIRE(batch.size() == 30U + 5U * count);
+        CHECK(BaseNetwork::validMultiKeyPacket(MULTI_KEY_REQ, batch.data(), batch.size()) == (count <= 16U));
+    }
+}
+
+TEST_CASE("FNE checks multi-key permissions before lookup and replies with one TEK keyset", "[fne][network][tek]")
+{
+    class TestKeys final : public CryptoContainer {
+    public:
+        using CryptoContainer::CryptoContainer;
+        std::vector<uint32_t> requested;
+        EKCKeyItem find(uint32_t kid) override
+        {
+            requested.push_back(kid);
+            EKCKeyItem item;
+            item.kId(kid);
+            item.algId(P25DEF::ALGO_AES_256);
+            item.keyMaterial(std::string(64U, 'A'));
+            return item;
+        }
+    };
+
+    lookups::PeerListLookup peers("", 0U, false, false);
+    TestKeys keys("", "", "", false, 0U, false);
+    FNEHarness harness;
+    harness.traffic.setLookups(&harness.radios, nullptr, &harness.talkgroups, &peers, &keys, nullptr);
+    harness.radios.addEntry(2001U, true, "test", "", true, false, { 11U, 13U });
+    FNETestHooks::addPeer(harness.traffic, 1001U, network::NET_STAT_RUNNING, true);
+    std::vector<uint32_t> recipients;
+    std::vector<uint8_t> payload;
+    uint8_t function = network::NET_FUNC::ILLEGAL;
+    uint8_t subFunction = network::NET_SUBFUNC::NOP;
+    FNETestHooks::capturePeerPayloadWrite(harness.traffic, payload, function, subFunction, &recipients);
+    using network::BaseNetwork;
+    const std::vector<uint16_t> kids = { 11U, 12U, 13U };
+    harness.radios.addEntry(2002U, false, "disabled", "", true);
+    harness.radios.addEntry(2003U, true, "denied", "", false);
+    for (uint32_t rid : { 2002U, 2003U, 2004U }) {
+        auto denied = FNEHarness::makeTEKBatch(rid, P25DEF::ALGO_AES_256, kids);
+        FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::MULTI_KEY_REQ,
+            network::NET_SUBFUNC::NOP, 1001U, denied);
+        CHECK(keys.requested.empty());
+        CHECK(recipients.empty());
+    }
+
+    auto packet = FNEHarness::makeTEKBatch(2001U, P25DEF::ALGO_AES_256, kids);
+    FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::MULTI_KEY_REQ,
+        network::NET_SUBFUNC::NOP, 1001U, packet);
+    REQUIRE(keys.requested == std::vector<uint32_t>{ 11U, 13U });
+    REQUIRE(recipients == std::vector<uint32_t>{ 1001U });
+    REQUIRE(function == network::NET_FUNC::MULTI_KEY_RSP);
+    REQUIRE(BaseNetwork::validMultiKeyPacket(function, payload.data(), payload.size()));
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(network::NET_FUNC::MULTI_KEY_REQ, payload.data(), payload.size()));
+    p25::kmm::KMMModifyKey response;
+    REQUIRE(response.decode(payload.data() + 11U));
+    auto items = response.getKeysetItem().keys();
+    REQUIRE(items.size() == 2U);
+    CHECK(items[0].kId() == 11U);
+    CHECK(items[1].kId() == 13U);
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(function, payload.data(), payload.size() - 1U));
+    payload[11U + 17U] = 17U;
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(function, payload.data(), payload.size()));
+    payload[11U + 17U] = 2U;
+    payload[11U + 15U] = P25DEF::ALGO_AES_128;
+    CHECK_FALSE(BaseNetwork::validMultiKeyPacket(function, payload.data(), payload.size()));
+}
+
 TEST_CASE("FNE forwards replica TEK responses only to the requesting peers",
     "[fne][network][replication][tek]")
 {
@@ -2022,6 +2161,17 @@ TEST_CASE("FNE forwards replica TEK responses only to the requesting peers",
     };
 
     request(PEER_A, FIRST);
+    SECTION("A partial upstream response only satisfies matching requests in a batch") {
+        auto packet = FNEHarness::makeTEKBatch(RID, ALG, { SECOND, 13U });
+        FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::MULTI_KEY_REQ,
+            network::NET_SUBFUNC::NOP, PEER_B, packet);
+        FNETestHooks::deliverTEKResponse(harness.traffic, ALG, SECOND);
+        REQUIRE(recipients == std::vector<uint32_t>{ PEER_B });
+        REQUIRE(function == network::NET_FUNC::MULTI_KEY_RSP);
+        CHECK(network::BaseNetwork::validMultiKeyPacket(function, payload.data(), payload.size()));
+        CHECK(respond(13U).empty());
+        CHECK(respond(FIRST) == std::vector<uint32_t>{ PEER_A });
+    }
     SECTION("Multiple outstanding requests survive out-of-order responses and retries") {
         request(PEER_A, SECOND);
         request(PEER_A, SECOND);

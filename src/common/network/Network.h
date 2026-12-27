@@ -195,6 +195,8 @@ namespace network
          * @param keyLength Key length.
          */
         using KeyResponseCallback = std::function<void(p25::kmm::KeyItem ki, uint8_t algId, uint8_t keyLength)>;
+        /** @brief Replica callback preserving the upstream keyset and its wrapping indicator. */
+        using KeysetResponseCallback = std::function<void(p25::kmm::KeysetItem keys, bool wrapped)>;
         /**
          * @brief Callback for KEK key responses.
          * @param rsi RSI.
@@ -477,6 +479,8 @@ namespace network
          * @param callback 
          */
         void setKeyResponseCallback(KeyResponseCallback&& callback) { m_keyRespCallback = callback; }
+        /** @brief Install the replica keyset handler before sending upstream requests. */
+        void setKeysetResponseCallback(KeysetResponseCallback&& callback) { m_keysetRespCallback = std::move(callback); }
         /**
          * @brief Helper to set the UKEK/LLA encryption key response callback.
          * @param callback 
@@ -645,6 +649,7 @@ namespace network
          *  (This is called once the master responds to a key request.)
          */
         KeyResponseCallback m_keyRespCallback;
+        KeysetResponseCallback m_keysetRespCallback;
         /**
          * @brief LLA/UKEK Encryption Key Response Function Callback.
          *  (This is called once the master responds to a key KEK request.)

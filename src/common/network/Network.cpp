@@ -429,6 +429,7 @@ void Network::clock(uint32_t ms)
             { NET_FUNC::ACK, &Network::PacketHandler::ack },
 
             { NET_FUNC::KEY_RSP, &Network::PacketHandler::keyResponse },
+            { NET_FUNC::MULTI_KEY_RSP, &Network::PacketHandler::keyResponse },
             { NET_FUNC::KEY_KEK_RSP, &Network::PacketHandler::kekKeyResponse },
 
             { NET_FUNC::MST_DISC, &Network::PacketHandler::masterDisconnect },

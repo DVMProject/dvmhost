@@ -388,8 +388,9 @@ namespace network
         /**
          * @brief Helper to set the master is upstream peer replica flag.
          * @param replica Flag indicating the master is a peer replica.
+         * @param upstream Master that supplied the replication data.
          */
-        void setPeerReplica(bool replica);
+        void setPeerReplica(bool replica, PeerNetwork* upstream = nullptr);
 
         /**
          * @brief Gets runtime diagnostic suppression rules owned by this network.
@@ -490,6 +491,7 @@ namespace network
         struct PendingTEKRequest {
             std::weak_ptr<FNEPeerConnection> connection;     //!< Original requesting session.
             std::chrono::steady_clock::time_point expiresAt; //!< Deadline for an upstream reply.
+            bool multi;                                    //!< Reply using the requested opcode family.
         };
         using TEKRequesters = std::unordered_map<uint32_t, PendingTEKRequest>;
         std::mutex m_keyQueueMutex;
@@ -1352,9 +1354,10 @@ namespace network
          * @param connection Downstream session that passed the request policy checks.
          * @param algId Requested algorithm ID.
          * @param kId Requested key ID.
+         * @param multi Request came from a MULTI_KEY_REQ packet.
          * @return True if the session is still current.
          */
-        bool queueReplicaTEKRequest(const PeerConnectionPtr& connection, uint8_t algId, uint16_t kId);
+        bool queueReplicaTEKRequest(const PeerConnectionPtr& connection, uint8_t algId, uint16_t kId, bool multi);
         /**
          * @brief Drops unanswered TEK requests and disconnected requesters.
          * @param now Current monotonic time.
@@ -1366,12 +1369,19 @@ namespace network
         */
 
         /**
-         * @brief Helper to process a FNE KMM TEK response.
-         * @param ki Key Item.
-         * @param algId Algorithm ID.
-         * @param keyLength Length of key in bytes.
+         * @brief Route upstream TEKs to the sessions waiting for each algorithm/KID pair.
+         * @param keys One upstream keyset.
+         * @param wrapped True if upstream already wrapped each TEK for the requester.
          */
-        void processTEKResponse(p25::kmm::KeyItem* ki, uint8_t algId, uint8_t keyLength);
+        void processTEKResponse(p25::kmm::KeysetItem keys, bool wrapped);
+        /**
+         * @brief Send a local or forwarded keyset after rechecking the downstream session.
+         * @param connection Session that requested the keys.
+         * @param keys Authorized keys of a single algorithm and length.
+         * @param wrapped True if the key material has already been wrapped.
+         * @param multi Use MULTI_KEY_RSP instead of the single-key response.
+         */
+        void writeTEKResponse(const PeerConnectionPtr& connection, p25::kmm::KeysetItem keys, bool wrapped, bool multi);
 
         /**
          * @brief Helper to process a FNE KMM UKEK/LLA response.
