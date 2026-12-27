@@ -429,6 +429,7 @@ void Network::clock(uint32_t ms)
             { NET_FUNC::ACK, &Network::PacketHandler::ack },
 
             { NET_FUNC::KEY_RSP, &Network::PacketHandler::keyResponse },
+            { NET_FUNC::MULTI_KEY_RSP, &Network::PacketHandler::keyResponse },
             { NET_FUNC::KEY_KEK_RSP, &Network::PacketHandler::kekKeyResponse },
 
             { NET_FUNC::MST_DISC, &Network::PacketHandler::masterDisconnect },
@@ -504,6 +505,7 @@ bool Network::open()
         LogInfoEx(LOG_NET, "PEER %u opening network", m_peerId);
 
     m_status = NET_STAT_WAITING_CONNECT;
+    m_multiKey = false;
 
     // are we rotating IPs for HA reconnect?
     if (m_haIPs.size() > 1U && m_retryCount > 0U && !m_flaggedDuplicateConn &&
@@ -576,6 +578,7 @@ void Network::close()
     m_timeoutTimer.stop();
 
     m_status = NET_STAT_WAITING_CONNECT;
+    m_multiKey = false;
     m_remotePeerId = 0U;
 }
 
@@ -669,6 +672,7 @@ bool Network::writeLogin()
         Utils::dump(1U, "Network::writeLogin(), Message, Login", buffer, 8U);
 
     m_loginStreamId = createStreamId();
+    m_multiKey = false;
     m_remotePeerId = 0U;
     return writeMaster({ NET_FUNC::RPTL, NET_SUBFUNC::NOP }, buffer, 8U, pktSeq(true), m_loginStreamId);
 }

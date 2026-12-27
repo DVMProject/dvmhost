@@ -8,6 +8,7 @@
  *
  */
 #include "fne/Defines.h"
+#include "common/network/MultiKey.h"
 #include "common/Log.h"
 #include "network/TrafficNetwork.h"
 #include "HostFNE.h"
@@ -79,12 +80,8 @@ void TrafficNetwork::PacketHandler::repeaterConfig(TrafficNetwork* network,
 
                         network->storePeer(peerId, connection);
 
-                        // attach extra notification data to the RPTC ACK to notify the peer of 
-                        // the use of the alternate diagnostic port
-                        uint8_t buffer[1U];
-                        buffer[0U] = 0x80U; // this should really be a defined constant -- but
-                                            // because this is the only option and its *always* sent now
-                                            // we can just hardcode this for now
+                        // Keep the alternate metadata port bit and advertise batched TEK requests.
+                        uint8_t buffer[1U] = { 0x80U | RPTC_CAP_MULTI_KEY };
 
                         json::object peerConfig = connection->config();
 

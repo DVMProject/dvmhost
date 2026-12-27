@@ -208,7 +208,11 @@ void FNETestHooks::deliverTEKResponse(TrafficNetwork& network, uint8_t algId, ui
     p25::kmm::KeyItem key;
     key.kId(kId);
     key.setKey(data, sizeof(data));
-    network.processTEKResponse(&key, algId, sizeof(data));
+    p25::kmm::KeysetItem ks;
+    ks.algId(algId);
+    ks.keyLength(sizeof(data));
+    ks.push_back(key);
+    network.processTEKResponse(ks, false);
 }
 
 /* Simulates maintenance after the upstream reply deadline. */

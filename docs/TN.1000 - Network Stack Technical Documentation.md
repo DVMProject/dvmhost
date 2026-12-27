@@ -644,6 +644,8 @@ The DVM protocol uses a two-level opcode system for message routing and handling
 | 0x7F | NAK | Negative acknowledgment |
 | 0x80 | KEY_KEK_REQ | Encryption key LLA/UKEK request |
 | 0x81 | KEY_KEK_RSP | Encryption key LLA/UKEK response |
+| 0x82 | MULTI_KEY_REQ | Request up to 16 TEKs for one algorithm |
+| 0x83 | MULTI_KEY_RSP | Return one TEK keyset, possibly a partial response |
 | 0x84 | SUBSCRIBER_OP | Subscriber operation query/control |
 | 0x85 | RADIO_ALIAS_SYNC | Radio alias synchronization |
 | 0x86 | PROVISION | One-shot peer configuration provisioning; see [contract](REMOTE_PROVISIONING.md) |
@@ -3362,7 +3364,7 @@ with their operation-specific fields.
 | `RPTK` | 40 | Four-byte `RPTK` tag, peer ID `uint32`, and 32-byte SHA-256 digest |
 | `ACK` to `RPTK` | 10 | Peer ID `uint32` at 0 followed by six reserved bytes |
 | `RPTC` | variable | Four-byte `RPTC` tag, four reserved bytes, and serialized peer JSON at offset 8 |
-| `ACK` to `RPTC` | 11 | Peer ID `uint32`, two reserved bytes, metadata-port capability byte at 6, and four reserved tail bytes |
+| `ACK` to `RPTC` | 11 | Peer ID `uint32`, two reserved bytes, capabilities at 6 (metadata port `0x80`, multi-key `0x40`), and four reserved tail bytes |
 | `RPT_DISC` | 1 | Control byte; receipt removes or closes the authenticated connection |
 | `MST_DISC` | 1 | Control byte; receipt causes the peer to leave running state and reconnect |
 | `PING` | 1 | Keepalive request payload; identity and stream association are in FNE/RTP fields |
@@ -3474,6 +3476,29 @@ outstanding. The replica matches replies by algorithm ID and key ID, regardless
 of arrival order, and forwards each reply once to each waiting session. A retry
 refreshes that session's 10-second timeout for the same pair. Reconnecting with
 the same peer ID does not transfer pending requests to the new session.
+
+**Batched TEK requests.** Only send `MULTI_KEY_REQ` when the current connection's
+`RPTC` ACK advertises bit `0x40`. Otherwise use the existing single-key messages.
+Both new functions use subfunction `NOP` and the same 11-byte reserved prefix.
+All multi-byte fields are big-endian.
+
+| Request offset | Field |
+|---|---|
+| 11 | Source RID (24 bits), subject to the same rules as `KEY_REQ` |
+| 14 | Algorithm ID (one byte, not zero or clear) |
+| 15 | Count N, 1 through 16 |
+| 16 | N distinct nonzero 16-bit KIDs; total request length is 16 + 2N |
+
+`MULTI_KEY_RSP` contains one KMM Modify Key command at offset 11 with 1 to 16
+unnamed TEKs of one algorithm and length. The command and keyset algorithm IDs
+must match. Each entry uses the existing peer wrapping policy. Including the
+KMM trailing reserved byte, payload length is 30 + N * (5 + key length).
+
+Authorization is per KID. Denied or unavailable keys are omitted, not replaced
+with empty keys. Match results by algorithm and KID, not position or packet count.
+A replica can reply with local keys immediately and forward unresolved permitted
+IDs as a batch or as individual requests to an older master. The same pending
+session and expiry rules apply. A single-key requester always receives `KEY_RSP`.
 
 Subscriber operations use a fixed subscriber-operation envelope followed by an
 operation-specific body. The subfunction distinguishes result query, P25 subscriber

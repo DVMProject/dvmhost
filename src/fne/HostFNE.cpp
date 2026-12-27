@@ -1330,12 +1330,12 @@ void HostFNE::processNetworkTreeDisconnect(network::PeerNetwork* peerNetwork, co
     }
 }
 
-/* Processes network tree disconnect notification. */
+/* Processes peer replication notification. */
 
 void HostFNE::processPeerReplicaNotify(network::PeerNetwork* peerNetwork)
 {
-    if (m_network != nullptr) {
-        m_network->setPeerReplica(true);
+    if (m_network != nullptr && peerNetwork != nullptr) {
+        m_network->setPeerReplica(true, peerNetwork);
     }
 }
 

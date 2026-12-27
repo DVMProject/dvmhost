@@ -22,6 +22,7 @@
 #include "common/p25/P25Defines.h"
 #include "common/p25/data/DataHeader.h"
 #include "common/p25/kmm/KMMModifyKey.h"
+#include "common/network/MultiKey.h"
 #include "fne/network/UnitRouteRegistry.h"
 #include "common/analog/AnalogDefines.h"
 #include "common/BitManipulation.h"
@@ -1956,6 +1957,104 @@ TEST_CASE("FNE peer references remain valid after registry removal", "[fne][hook
     REQUIRE(retained->connectionState() == network::NET_STAT_RUNNING);
 }
 
+TEST_CASE("FNE multi-key request framing is bounded and unambiguous", "[fne][network][tek]")
+{
+    network::MultiKeyRequest request;
+    request.rid = 0x010203U;
+    request.algId = 0x84U;
+    request.kids = { 0x1234U, 0x5678U };
+    std::vector<uint8_t> payload(11U, 0U);
+    payload.insert(payload.end(), { 1U, 2U, 3U, 0x84U, 2U, 0x12U, 0x34U, 0x56U, 0x78U });
+    REQUIRE(request.encode() == payload);
+    network::MultiKeyRequest decoded;
+    REQUIRE(decoded.decode(payload.data(), payload.size()));
+    CHECK(decoded.rid == request.rid);
+    CHECK(decoded.algId == request.algId);
+    CHECK(decoded.kids == request.kids);
+    CHECK_FALSE(decoded.decode(payload.data(), payload.size() - 1U));
+    payload[18U] = 0x12U;
+    payload[19U] = 0x34U;
+    CHECK_FALSE(decoded.decode(payload.data(), payload.size()));
+    payload[18U] = payload[19U] = 0U;
+    CHECK_FALSE(decoded.decode(payload.data(), payload.size()));
+    payload[15U] = 0U;
+    CHECK_FALSE(decoded.decode(payload.data(), 16U));
+    request.kids.clear();
+    for (uint16_t i = 1U; i <= network::MULTI_KEY_MAX_COUNT; ++i)
+        request.kids.push_back(i);
+    payload = request.encode();
+    REQUIRE(decoded.decode(payload.data(), payload.size()));
+    request.kids.push_back(17U);
+    CHECK(request.encode().empty());
+    payload[15U] = 17U;
+    payload.insert(payload.end(), { 0U, 17U });
+    CHECK_FALSE(decoded.decode(payload.data(), payload.size()));
+}
+
+TEST_CASE("FNE checks multi-key permissions before lookup and replies with one TEK keyset", "[fne][network][tek]")
+{
+    class TestKeys final : public CryptoContainer {
+    public:
+        using CryptoContainer::CryptoContainer;
+        std::vector<uint32_t> requested;
+        EKCKeyItem find(uint32_t kid) override
+        {
+            requested.push_back(kid);
+            EKCKeyItem item;
+            item.kId(kid);
+            item.algId(P25DEF::ALGO_AES_256);
+            item.keyMaterial(std::string(64U, 'A'));
+            return item;
+        }
+    };
+
+    lookups::PeerListLookup peers("", 0U, false, false);
+    TestKeys keys("", "", "", false, 0U, false);
+    FNEHarness harness;
+    harness.traffic.setLookups(&harness.radios, nullptr, &harness.talkgroups, &peers, &keys, nullptr);
+    harness.radios.addEntry(2001U, true, "test", "", true, false, { 11U, 13U });
+    FNETestHooks::addPeer(harness.traffic, 1001U, network::NET_STAT_RUNNING, true);
+    std::vector<uint32_t> recipients;
+    std::vector<uint8_t> payload;
+    uint8_t function = network::NET_FUNC::ILLEGAL;
+    uint8_t subFunction = network::NET_SUBFUNC::NOP;
+    FNETestHooks::capturePeerPayloadWrite(harness.traffic, payload, function, subFunction, &recipients);
+    network::MultiKeyRequest request;
+    request.algId = P25DEF::ALGO_AES_256;
+    request.kids = { 11U, 12U, 13U };
+    harness.radios.addEntry(2002U, false, "disabled", "", true);
+    harness.radios.addEntry(2003U, true, "denied", "", false);
+    for (uint32_t rid : { 2002U, 2003U, 2004U }) {
+        request.rid = rid;
+        auto denied = request.encode();
+        FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::MULTI_KEY_REQ,
+            network::NET_SUBFUNC::NOP, 1001U, denied);
+        CHECK(keys.requested.empty());
+        CHECK(recipients.empty());
+    }
+
+    request.rid = 2001U;
+    auto packet = request.encode();
+    FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::MULTI_KEY_REQ,
+        network::NET_SUBFUNC::NOP, 1001U, packet);
+    REQUIRE(keys.requested == std::vector<uint32_t>{ 11U, 13U });
+    REQUIRE(recipients == std::vector<uint32_t>{ 1001U });
+    REQUIRE(function == network::NET_FUNC::MULTI_KEY_RSP);
+    REQUIRE(network::validMultiKeyResponse(payload.data(), payload.size()));
+    p25::kmm::KMMModifyKey response;
+    REQUIRE(response.decode(payload.data() + 11U));
+    auto items = response.getKeysetItem().keys();
+    REQUIRE(items.size() == 2U);
+    CHECK(items[0].kId() == 11U);
+    CHECK(items[1].kId() == 13U);
+    CHECK_FALSE(network::validMultiKeyResponse(payload.data(), payload.size() - 1U));
+    payload[11U + 17U] = 17U;
+    CHECK_FALSE(network::validMultiKeyResponse(payload.data(), payload.size()));
+    payload[11U + 17U] = 2U;
+    payload[11U + 15U] = P25DEF::ALGO_AES_128;
+    CHECK_FALSE(network::validMultiKeyResponse(payload.data(), payload.size()));
+}
+
 TEST_CASE("FNE forwards replica TEK responses only to the requesting peers",
     "[fne][network][replication][tek]")
 {
@@ -2022,6 +2121,21 @@ TEST_CASE("FNE forwards replica TEK responses only to the requesting peers",
     };
 
     request(PEER_A, FIRST);
+    SECTION("A legacy upstream can satisfy part of a batch without changing other sessions") {
+        network::MultiKeyRequest batch;
+        batch.rid = RID;
+        batch.algId = ALG;
+        batch.kids = { SECOND, 13U };
+        auto packet = batch.encode();
+        FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::MULTI_KEY_REQ,
+            network::NET_SUBFUNC::NOP, PEER_B, packet);
+        FNETestHooks::deliverTEKResponse(harness.traffic, ALG, SECOND);
+        REQUIRE(recipients == std::vector<uint32_t>{ PEER_B });
+        REQUIRE(function == network::NET_FUNC::MULTI_KEY_RSP);
+        CHECK(network::validMultiKeyResponse(payload.data(), payload.size()));
+        CHECK(respond(13U).empty());
+        CHECK(respond(FIRST) == std::vector<uint32_t>{ PEER_A });
+    }
     SECTION("Multiple outstanding requests survive out-of-order responses and retries") {
         request(PEER_A, SECOND);
         request(PEER_A, SECOND);
