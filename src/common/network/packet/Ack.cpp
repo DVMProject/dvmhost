@@ -10,7 +10,6 @@
 #include "Defines.h"
 #include "common/Log.h"
 #include "network/Network.h"
-#include "network/MultiKey.h"
 
 using namespace network;
 
@@ -52,7 +51,6 @@ bool Network::PacketHandler::ack(Network* network, uint32_t peerId, uint32_t str
             LogInfoEx(LOG_NET, "PEER %u RPTC ACK, logged into the master successfully, remotePeerId = %u", network->m_peerId, rtpHeader.getSSRC());
             network->m_loginStreamId = 0U;
             network->m_remotePeerId = rtpHeader.getSSRC();
-            network->m_multiKey = length > 6 && (buffer[6U] & RPTC_CAP_MULTI_KEY) != 0U;
 
             network->pktSeq(true);
             network->m_status = NET_STAT_RUNNING;

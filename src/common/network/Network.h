@@ -30,7 +30,6 @@
 #include <string>
 #include <cstdint>
 #include <functional>
-#include <atomic>
 #include <utility>
 #include <unordered_map>
 
@@ -482,8 +481,6 @@ namespace network
         void setKeyResponseCallback(KeyResponseCallback&& callback) { m_keyRespCallback = callback; }
         /** @brief Install the replica keyset handler before sending upstream requests. */
         void setKeysetResponseCallback(KeysetResponseCallback&& callback) { m_keysetRespCallback = std::move(callback); }
-        /** @brief Whether the current master advertised MULTI_KEY_REQ in its RPTC ACK. */
-        bool supportsMultiKey() const { return m_multiKey.load(); }
         /**
          * @brief Helper to set the UKEK/LLA encryption key response callback.
          * @param callback 
@@ -653,7 +650,6 @@ namespace network
          */
         KeyResponseCallback m_keyRespCallback;
         KeysetResponseCallback m_keysetRespCallback;
-        std::atomic<bool> m_multiKey{false};
         /**
          * @brief LLA/UKEK Encryption Key Response Function Callback.
          *  (This is called once the master responds to a key KEK request.)

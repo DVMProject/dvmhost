@@ -8,8 +8,7 @@
  *
  */
 #include "fne/Defines.h"
-#include "common/p25/kmm/KMMFactory.h"
-#include "common/network/MultiKey.h"
+#include "common/p25/kmm/KMMModifyKey.h"
 #include "common/Log.h"
 #include "network/TrafficNetwork.h"
 #include "HostFNE.h"
@@ -48,48 +47,46 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
     }
 
     const bool multi = req->fneHeader.getFunction() == NET_FUNC::MULTI_KEY_REQ;
-    MultiKeyRequest request;
+    if (req->buffer == nullptr || req->length < BaseNetwork::MIN_KEY_KMM_LENGTH ||
+        (multi && (req->fneHeader.getSubFunction() != NET_SUBFUNC::NOP ||
+            !BaseNetwork::validMultiKeyPacket(req->fneHeader.getFunction(), req->buffer, req->length)))) {
+        network->writePeerNAK(peerId, streamId, TAG_KMM, NET_CONN_NAK_ILLEGAL_PACKET);
+        return;
+    }
+
+    KMMModifyKey request;
+    const uint8_t* kmm = req->buffer + BaseNetwork::KMM_PREFIX_LENGTH;
+    if (kmm[0U] != KMM_MessageType::MODIFY_KEY_CMD || !request.decode(kmm)) {
+        LogWarning(LOG_MASTER, "PEER %u (%s), invalid KMM key request", peerId, connection->identWithQualifier().c_str());
+        return;
+    }
+
+    const uint32_t rid = request.getSrcLLId();
+    const uint8_t algId = request.getAlgId();
+    if (algId == 0U || (!multi && request.getKId() == 0U))
+        return;
+
+    std::vector<KeyItem> requested;
     if (multi) {
-        if (req->fneHeader.getSubFunction() != NET_SUBFUNC::NOP || req->length <= 0 ||
-            !request.decode(req->buffer, req->length)) {
-            network->writePeerNAK(peerId, streamId, TAG_KMM, NET_CONN_NAK_ILLEGAL_PACKET);
-            return;
-        }
+        requested = request.getKeysetItem().keys();
+        LogInfoEx(LOG_MASTER, "PEER %u (%s) MULTI_KEY_REQ, count = %zu", peerId,
+            connection->identWithQualifier().c_str(), requested.size());
     }
     else {
-        if (req->length < KEY_KMM_MIN_LENGTH) {
-            network->writePeerNAK(peerId, streamId, TAG_KMM, NET_CONN_NAK_ILLEGAL_PACKET);
-            return;
-        }
-
-        std::unique_ptr<KMMFrame> frame = KMMFactory::create(req->buffer + 11U);
-        if (frame == nullptr || frame->getMessageId() != P25DEF::KMM_MessageType::MODIFY_KEY_CMD) {
-            LogWarning(LOG_MASTER, "PEER %u (%s), invalid KMM key request", peerId, connection->identWithQualifier().c_str());
-            return;
-        }
-
-        KMMModifyKey* modifyKey = static_cast<KMMModifyKey*>(frame.get());
-        if (modifyKey->getAlgId() == 0U || modifyKey->getKId() == 0U)
-            return;
-
-        request.rid = modifyKey->getSrcLLId();
-        request.algId = modifyKey->getAlgId();
-        request.kids.push_back(modifyKey->getKId());
-    }
-
-    if (multi) {
-        LogInfoEx(LOG_MASTER, "PEER %u (%s) MULTI_KEY_REQ, count = %zu", peerId,
-            connection->identWithQualifier().c_str(), request.kids.size());
+        // Legacy KEY_REQ carries the sole KID in the command rather than the keyset.
+        KeyItem key;
+        key.kId(request.getKId());
+        requested.push_back(key);
     }
 
     std::vector<uint16_t> allowedKIds;
-    if (request.rid > 0U) {
-        lookups::RadioId ridEntry = network->m_ridLookup->find(request.rid);
+    if (rid > 0U) {
+        lookups::RadioId ridEntry = network->m_ridLookup->find(rid);
         if (ridEntry.radioDefault() || !ridEntry.radioEnabled() || !ridEntry.canRequestKeys()) {
             const char* reason = ridEntry.radioDefault() ? "has no key policy entry" :
                 (!ridEntry.radioEnabled() ? "is disabled" : "cannot request keys");
             LogError(LOG_MASTER, "PEER %u (%s) requested enc. key but RID %u %s, no response",
-                peerId, connection->identWithQualifier().c_str(), request.rid, reason);
+                peerId, connection->identWithQualifier().c_str(), rid, reason);
             return;
         }
         allowedKIds = ridEntry.allowedKIds();
@@ -102,21 +99,20 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
 
     // A KMM keyset has one key length. Do not include denied or locally resolved KIDs upstream.
     std::map<uint8_t, KeysetItem> local;
-    MultiKeyRequest pending;
-    pending.rid = request.rid;
-    pending.algId = request.algId;
-    for (uint16_t kid : request.kids) {
+    std::vector<KeyItem> pending;
+    for (const auto& entry : requested) {
+        const uint16_t kid = entry.kId();
         if (!allowedKIds.empty() && std::find(allowedKIds.begin(), allowedKIds.end(), kid) == allowedKIds.end()) {
             LogError(LOG_MASTER, "PEER %u (%s) requested enc. key kID = $%04X but RID %u is not permitted for that key, no response",
-                peerId, connection->identWithQualifier().c_str(), kid, request.rid);
+                peerId, connection->identWithQualifier().c_str(), kid, rid);
             continue;
         }
 
         LogInfoEx(LOG_MASTER, "PEER %u (%s) requested enc. key, algId = $%02X, kID = $%04X",
-            peerId, connection->identWithQualifier().c_str(), request.algId, kid);
+            peerId, connection->identWithQualifier().c_str(), algId, kid);
         ::EKCKeyItem item = network->m_cryptoLookup->find(kid);
-        if (item.isInvalid() || item.algId() != request.algId) {
-            pending.kids.push_back(kid);
+        if (item.isInvalid() || item.algId() != algId) {
+            pending.push_back(entry);
             continue;
         }
 
@@ -132,7 +128,7 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
         key.setKey(material, length);
 
         KeysetItem& ks = local[length];
-        ks.algId(request.algId);
+        ks.algId(algId);
         ks.keyLength(length);
         ks.push_back(key);
     }
@@ -140,8 +136,15 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
     for (const auto& entry : local)
         network->writeTEKResponse(connection, entry.second, false, multi);
 
-    if (pending.kids.empty())
+    if (pending.empty())
         return;
+
+    if (multi) {
+        KeysetItem keyset;
+        keyset.algId(algId);
+        keyset.keys(pending);
+        request.setKeysetItem(keyset);
+    }
 
     bool queued = false;
     for (auto& peer : network->m_host->m_peerNetworks) {
@@ -151,8 +154,8 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
 
         // Register before sending, once per session even if several masters can reply.
         if (!queued) {
-            for (uint16_t kid : pending.kids) {
-                if (!network->queueReplicaTEKRequest(connection, request.algId, kid, multi))
+            for (const auto& key : pending) {
+                if (!network->queueReplicaTEKRequest(connection, algId, key.kId(), multi))
                     return;
             }
             queued = true;
@@ -162,20 +165,17 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
             upstream->writeMaster({ NET_FUNC::KEY_REQ, NET_SUBFUNC::NOP },
                 req->buffer, req->length, RTP_END_OF_CALL_SEQ, 0U, false);
         }
-        else if (upstream->supportsMultiKey()) {
-            const auto payload = pending.encode();
-            upstream->writeMaster({ NET_FUNC::MULTI_KEY_REQ, NET_SUBFUNC::NOP },
-                payload.data(), static_cast<uint32_t>(payload.size()), RTP_END_OF_CALL_SEQ, 0U, false);
-        }
         else {
-            // Older masters still understand one KMM per requested key.
-            for (uint16_t kid : pending.kids)
-                upstream->writeKeyReq(kid, request.algId, request.rid);
+            const uint32_t length = BaseNetwork::KMM_PREFIX_LENGTH + request.fullLength();
+            DECLARE_UINT8_ARRAY(payload, length);
+            request.encode(payload + BaseNetwork::KMM_PREFIX_LENGTH);
+            upstream->writeMaster({ NET_FUNC::MULTI_KEY_REQ, NET_SUBFUNC::NOP },
+                payload, length, RTP_END_OF_CALL_SEQ, 0U, false);
         }
     }
 
     if (!queued) {
         LogError(LOG_MASTER, "PEER %u (%s) no local key or replica master for %zu requested key(s), algId = $%02X",
-            peerId, connection->identWithQualifier().c_str(), pending.kids.size(), request.algId);
+            peerId, connection->identWithQualifier().c_str(), pending.size(), algId);
     }
 }

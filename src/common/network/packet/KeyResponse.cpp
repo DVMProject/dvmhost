@@ -11,7 +11,6 @@
 #include "common/p25/kmm/KMMFactory.h"
 #include "common/Log.h"
 #include "network/Network.h"
-#include "network/MultiKey.h"
 
 using namespace network;
 
@@ -19,7 +18,7 @@ using namespace network;
 //  Public Class Members
 // ---------------------------------------------------------------------------
 
-/* Handles KEY_RSP and negotiated MULTI_KEY_RSP packets. */
+/* Handles KEY_RSP and MULTI_KEY_RSP packets. */
 
 bool Network::PacketHandler::keyResponse(Network* network, uint32_t peerId, uint32_t streamId, uint64_t now,
     const frame::RTPFNEHeader& fneHeader, const frame::RTPHeader& rtpHeader, const uint8_t* buffer, int length)
@@ -30,14 +29,14 @@ bool Network::PacketHandler::keyResponse(Network* network, uint32_t peerId, uint
 
     const bool multi = fneHeader.getFunction() == NET_FUNC::MULTI_KEY_RSP;
     if (multi && (peerId != network->m_peerId || network->m_status != NET_STAT_RUNNING ||
-        fneHeader.getSubFunction() != NET_SUBFUNC::NOP || !network->supportsMultiKey() ||
-        !network->m_keysetRespCallback || length <= 0 || !validMultiKeyResponse(buffer, length)))
+        fneHeader.getSubFunction() != NET_SUBFUNC::NOP || !network->m_keysetRespCallback ||
+        !BaseNetwork::validMultiKeyPacket(fneHeader.getFunction(), buffer, length)))
         return false;
 
-    if (network->m_enabled && length >= KEY_KMM_MIN_LENGTH) {
+    if (network->m_enabled && length >= BaseNetwork::MIN_KEY_KMM_LENGTH) {
         using namespace p25::kmm;
 
-        std::unique_ptr<KMMFrame> frame = KMMFactory::create(buffer + 11U);
+        std::unique_ptr<KMMFrame> frame = KMMFactory::create(buffer + BaseNetwork::KMM_PREFIX_LENGTH);
         if (frame == nullptr) {
             LogWarning(LOG_NET, "PEER %u, undecodable KMM frame from master", network->m_peerId);
             return false;

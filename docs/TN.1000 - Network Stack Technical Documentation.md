@@ -3364,7 +3364,7 @@ with their operation-specific fields.
 | `RPTK` | 40 | Four-byte `RPTK` tag, peer ID `uint32`, and 32-byte SHA-256 digest |
 | `ACK` to `RPTK` | 10 | Peer ID `uint32` at 0 followed by six reserved bytes |
 | `RPTC` | variable | Four-byte `RPTC` tag, four reserved bytes, and serialized peer JSON at offset 8 |
-| `ACK` to `RPTC` | 11 | Peer ID `uint32`, two reserved bytes, capabilities at 6 (metadata port `0x80`, multi-key `0x40`), and four reserved tail bytes |
+| `ACK` to `RPTC` | 11 | Peer ID `uint32`, two reserved bytes, metadata-port capability byte at 6, and four reserved tail bytes |
 | `RPT_DISC` | 1 | Control byte; receipt removes or closes the authenticated connection |
 | `MST_DISC` | 1 | Control byte; receipt causes the peer to leave running state and reconnect |
 | `PING` | 1 | Keepalive request payload; identity and stream association are in FNE/RTP fields |
@@ -3477,17 +3477,20 @@ of arrival order, and forwards each reply once to each waiting session. A retry
 refreshes that session's 10-second timeout for the same pair. Reconnecting with
 the same peer ID does not transfer pending requests to the new session.
 
-**Batched TEK requests.** Only send `MULTI_KEY_REQ` when the current connection's
-`RPTC` ACK advertises bit `0x40`. Otherwise use the existing single-key messages.
-Both new functions use subfunction `NOP` and the same 11-byte reserved prefix.
-All multi-byte fields are big-endian.
+**Batched TEK requests.** Each FNE in the request path must support
+`MULTI_KEY_REQ` and `MULTI_KEY_RSP`. Both functions use subfunction `NOP`
+and the same 11-byte reserved prefix. All multi-byte fields are big-endian.
 
-| Request offset | Field |
-|---|---|
-| 11 | Source RID (24 bits), subject to the same rules as `KEY_REQ` |
-| 14 | Algorithm ID (one byte, not zero or clear) |
-| 15 | Count N, 1 through 16 |
-| 16 | N distinct nonzero 16-bit KIDs; total request length is 16 + 2N |
+`MULTI_KEY_REQ` contains one KMM Modify Key command at offset 11. Set the source
+LLID to the requesting RID, subject to the same policy as `KEY_REQ`. Use no
+decryption instructions, a zero command KID and keyset ID, and matching command
+and keyset algorithm IDs (neither zero nor clear).
+
+The keyset contains 1 to 16 unnamed TEK entries with distinct, nonzero KIDs.
+Set each SLN and the keyset key length to zero. Requests carry IDs only, never
+key material. Each entry is five bytes (format, SLN, KID). Including the prefix
+and KMM trailing reserved byte, the request length is 30 + 5N bytes for N IDs.
+For the single-key `KEY_REQ` opcode, the KID remains in the command instead.
 
 `MULTI_KEY_RSP` contains one KMM Modify Key command at offset 11 with 1 to 16
 unnamed TEKs of one algorithm and length. The command and keyset algorithm IDs
@@ -3497,7 +3500,7 @@ KMM trailing reserved byte, payload length is 30 + N * (5 + key length).
 Authorization is per KID. Denied or unavailable keys are omitted, not replaced
 with empty keys. Match results by algorithm and KID, not position or packet count.
 A replica can reply with local keys immediately and forward unresolved permitted
-IDs as a batch or as individual requests to an older master. The same pending
+IDs as a batch to its upstream master. The same pending
 session and expiry rules apply. A single-key requester always receives `KEY_RSP`.
 
 Subscriber operations use a fixed subscriber-operation envelope followed by an

@@ -23,6 +23,8 @@
 using namespace network;
 using namespace network::frame;
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 
 // ---------------------------------------------------------------------------
@@ -181,6 +183,55 @@ bool BaseNetwork::writeKeyReq(const uint16_t kId, const uint8_t algId, const uin
     //Utils::dump("BaseNetwork::writeKeyReq(), KMM Buffer", buffer, modifyKeyCmd.fullLength() + 11U);
 
     return writeMaster({ NET_FUNC::KEY_REQ, NET_SUBFUNC::NOP }, buffer, modifyKeyCmd.fullLength() + 11U, RTP_END_OF_CALL_SEQ, 0U);
+}
+
+/* Bound the variable-length keyset before the KMM decoder reads the entries. */
+
+bool BaseNetwork::validMultiKeyPacket(uint8_t function, const uint8_t* data, int length)
+{
+    // KMMModifyKey::fullLength() includes a trailing reserved byte.
+    constexpr int fixedLength = MIN_KEY_KMM_LENGTH + 1;
+    constexpr uint8_t maxCount = 16U;
+    if (data == nullptr || length < fixedLength)
+        return false;
+
+    const uint8_t* kmm = data + KMM_PREFIX_LENGTH;
+    const uint16_t kmmLength = GET_UINT16(kmm, 1U);
+    const uint8_t format = kmm[10U];
+    const uint8_t keyLength = kmm[16U];
+    const uint8_t count = kmm[17U];
+    if (kmm[0U] != P25DEF::KMM_MessageType::MODIFY_KEY_CMD || kmm[3U] != 0U ||
+        kmmLength != length - KMM_PREFIX_LENGTH - 3 ||
+        kmm[11U] == 0U || kmm[11U] == P25DEF::ALGO_UNENCRYPT || kmm[11U] != kmm[15U] ||
+        count == 0U || count > maxCount || length != fixedLength + count * (5 + keyLength))
+        return false;
+
+    if (function == NET_FUNC::MULTI_KEY_REQ) {
+        // The requested KIDs belong in the entries, not in the command header.
+        const uint16_t commandKId = GET_UINT16(kmm, 12U);
+        if (format != P25DEF::KMM_DECRYPT_INSTRUCT_NONE || commandKId != 0U || kmm[14U] != 0U || keyLength != 0U)
+            return false;
+    }
+    else if (function == NET_FUNC::MULTI_KEY_RSP) {
+        if (keyLength == 0U || keyLength > P25DEF::MAX_ENC_KEY_LENGTH_BYTES ||
+            (format != P25DEF::KMM_DECRYPT_INSTRUCT_NONE && format != KMM_DECRYPT_PEER_ENC) ||
+            (format == KMM_DECRYPT_PEER_ENC && keyLength != P25DEF::MAX_ENC_KEY_LENGTH_BYTES))
+            return false;
+    }
+    else
+        return false;
+
+    std::array<uint16_t, maxCount> ids;
+    for (uint8_t i = 0U; i < count; ++i) {
+        const uint8_t* item = kmm + 18U + i * (5U + keyLength);
+        const uint16_t sln = GET_UINT16(item, 1U);
+        const uint16_t kid = GET_UINT16(item, 3U);
+        if (item[0U] != P25DEF::KMM_KEY_FORMAT_TEK || (function == NET_FUNC::MULTI_KEY_REQ && sln != 0U) ||
+            kid == 0U || std::find(ids.begin(), ids.begin() + i, kid) != ids.begin() + i)
+            return false;
+        ids[i] = kid;
+    }
+    return true;
 }
 
 /* Writes LLA enc. key request to the network. */

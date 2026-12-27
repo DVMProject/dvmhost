@@ -408,6 +408,9 @@ namespace network
      */
     class DVM_COMMON_API BaseNetwork {
     public:
+        static constexpr int KMM_PREFIX_LENGTH = 11;         //!< Network prefix preceding a KMM command.
+        static constexpr int MIN_KEY_KMM_LENGTH = KMM_PREFIX_LENGTH + 10 + 4 + 4; //!< Header, instructions and keyset.
+
         /**
          * @brief Initializes a new instance of the BaseNetwork class.
          * @param peerId Unique ID of this modem on the network.
@@ -496,6 +499,15 @@ namespace network
          * @returns bool True, if request was sent, otherwise false. 
          */
         bool writeKeyReq(const uint16_t kId, const uint8_t algId, const uint32_t srcId = 0U);
+
+        /**
+         * @brief Checks the network TEK keyset and packet bounds before KMM decoding.
+         * @param function MULTI_KEY_REQ for ID-only entries or MULTI_KEY_RSP for key material.
+         * @param[in] data Network payload including the KMM prefix.
+         * @param length Available payload length in bytes.
+         * @returns True for a complete batch of distinct, unnamed TEKs.
+         */
+        static bool validMultiKeyPacket(uint8_t function, const uint8_t* data, int length);
 
         /**
          * @brief Writes a LLA enc. key request to the network.
