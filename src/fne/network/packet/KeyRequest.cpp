@@ -169,15 +169,18 @@ void TrafficNetwork::PacketHandler::keyRequest(TrafficNetwork* network,
                         } else {
                             // attempt to forward KMM key request to replica masters
                             if (network->m_host->m_peerNetworks.size() > 0) {
+                                bool queued = false;
                                 for (auto& peer : network->m_host->m_peerNetworks) {
                                     if (peer.second != nullptr) {
                                         if (peer.second->isEnabled() && peer.second->isReplica()) {
                                             LogInfoEx(LOG_PEER, "PEER %u (%s) no local key or container, requesting key from upstream master, algId = $%02X, kID = $%04X", peerId, connection->identWithQualifier().c_str(),
                                                 modifyKey->getAlgId(), modifyKey->getKId());
 
-                                            {
-                                                std::lock_guard<std::timed_mutex> lock(network->s_keyQueueMutex);
-                                                network->m_peerReplicaKeyQueue[peerId] = modifyKey->getKId();
+                                            // Register once before sending, even if several replicas can reply.
+                                            if (!queued) {
+                                                if (!network->queueReplicaTEKRequest(connection, modifyKey->getAlgId(), modifyKey->getKId()))
+                                                    return;
+                                                queued = true;
                                             }
 
                                             peer.second->writeMaster({ NET_FUNC::KEY_REQ, NET_SUBFUNC::NOP }, 

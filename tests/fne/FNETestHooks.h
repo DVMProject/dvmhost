@@ -211,6 +211,18 @@ public:
      */
     static void enableReplicaPeer(network::PeerNetwork& peer);
     /**
+     * @brief Delivers a synthetic TEK response through the upstream callback path.
+     * @param network Receiving traffic network.
+     * @param algId Algorithm ID of the response.
+     * @param kId Key ID of the response.
+     */
+    static void deliverTEKResponse(network::TrafficNetwork& network, uint8_t algId, uint16_t kId);
+    /**
+     * @brief Advances replica TEK maintenance past the response deadline without sleeping.
+     * @param network Traffic network with pending requests.
+     */
+    static void expireTEKRequests(network::TrafficNetwork& network);
+    /**
      * @brief Delivers a packed subscriber operation proxy response.
      * @param network Traffic network instance.
      * @param peer Upstream replica peer.

@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "fne/FNETestHooks.h"
+#include "fne/CryptoContainer.h"
 #include "fne/HostFNE.h"
 #include "fne/network/callhandler/TagAnalogData.h"
 #include "fne/network/callhandler/TagP25Data.h"
@@ -20,6 +21,7 @@
 #include "fne/network/callhandler/packetdata/P25PacketData.h"
 #include "common/p25/P25Defines.h"
 #include "common/p25/data/DataHeader.h"
+#include "common/p25/kmm/KMMModifyKey.h"
 #include "fne/network/UnitRouteRegistry.h"
 #include "common/analog/AnalogDefines.h"
 #include "common/BitManipulation.h"
@@ -1952,6 +1954,99 @@ TEST_CASE("FNE peer references remain valid after registry removal", "[fne][hook
     REQUIRE(FNETestHooks::peerCount(harness.traffic) == 0U);
     REQUIRE(retained->id() == 1001U);
     REQUIRE(retained->connectionState() == network::NET_STAT_RUNNING);
+}
+
+TEST_CASE("FNE forwards replica TEK responses only to the requesting peers",
+    "[fne][network][replication][tek]")
+{
+    constexpr uint32_t PEER_A = 1001U;
+    constexpr uint32_t PEER_B = 1002U;
+    constexpr uint32_t RID = 2001U;
+    constexpr uint16_t FIRST = 11U;
+    constexpr uint16_t SECOND = 12U;
+    constexpr uint8_t ALG = P25DEF::ALGO_AES_256;
+
+    lookups::PeerListLookup peers("", 0U, false, false);
+    CryptoContainer keys("", "", "", false, 0U, false);
+    FNEHarness harness;
+    harness.traffic.setLookups(&harness.radios, nullptr, &harness.talkgroups, &peers, &keys, nullptr);
+    harness.radios.addEntry(RID, true, "test", "", true, false, { FIRST, SECOND });
+    FNETestHooks::addPeer(harness.traffic, PEER_A, network::NET_STAT_RUNNING, true);
+    FNETestHooks::addPeer(harness.traffic, PEER_B, network::NET_STAT_RUNNING, true);
+
+    // Keep the upstream socket closed and inject responses in a deterministic order.
+    network::PeerNetwork upstream("127.0.0.1", 62041U, 0U, 888888U,
+        "test-password", true, false, true, true, true, true, true, true,
+        true, true, false, false);
+    FNETestHooks::enableReplicaPeer(upstream);
+    FNETestHooks::setUpstreamPeer(harness.host, upstream.getPeerId(), &upstream);
+    std::shared_ptr<void> cleanup(nullptr, [&](void*) {
+        FNETestHooks::setUpstreamPeer(harness.host, upstream.getPeerId(), nullptr);
+    });
+
+    auto request = [&](uint32_t peerId, uint16_t kId) {
+        p25::kmm::KMMModifyKey cmd;
+        cmd.setSrcLLId(RID);
+        cmd.setAlgId(ALG);
+        cmd.setKId(kId);
+        p25::kmm::KeysetItem ks;
+        ks.algId(ALG);
+        ks.keyLength(P25DEF::MAX_ENC_KEY_LENGTH_BYTES);
+        cmd.setKeysetItem(ks);
+        std::vector<uint8_t> packet(11U + cmd.fullLength(), 0U);
+        cmd.encode(packet.data() + 11U);
+        FNETestHooks::dispatchTraffic(harness.traffic, network::NET_FUNC::KEY_REQ,
+            network::NET_SUBFUNC::NOP, peerId, packet);
+    };
+
+    std::vector<uint32_t> recipients;
+    std::vector<uint8_t> payload;
+    uint8_t function = network::NET_FUNC::ILLEGAL;
+    uint8_t subFunction = network::NET_SUBFUNC::NOP;
+    FNETestHooks::capturePeerPayloadWrite(harness.traffic, payload, function, subFunction, &recipients);
+    auto respond = [&](uint16_t kId, uint8_t algId = P25DEF::ALGO_AES_256) {
+        recipients.clear();
+        FNETestHooks::deliverTEKResponse(harness.traffic, algId, kId);
+        if (!recipients.empty()) {
+            REQUIRE(function == network::NET_FUNC::KEY_RSP);
+            p25::kmm::KMMModifyKey response;
+            REQUIRE(payload.size() >= 11U + response.fullLength());
+            REQUIRE(response.decode(payload.data() + 11U));
+            CHECK(response.getAlgId() == algId);
+            auto items = response.getKeysetItem().keys();
+            REQUIRE(items.size() == 1U);
+            CHECK(items.front().kId() == kId);
+        }
+        std::sort(recipients.begin(), recipients.end());
+        return recipients;
+    };
+
+    request(PEER_A, FIRST);
+    SECTION("Multiple outstanding requests survive out-of-order responses and retries") {
+        request(PEER_A, SECOND);
+        request(PEER_A, SECOND);
+        request(PEER_B, FIRST);
+        CHECK(respond(SECOND) == std::vector<uint32_t>{ PEER_A });
+        CHECK(respond(SECOND).empty());
+        CHECK(respond(FIRST) == std::vector<uint32_t>{ PEER_A, PEER_B });
+        CHECK(respond(FIRST).empty());
+    }
+    SECTION("A different algorithm cannot satisfy the same key ID") {
+        CHECK(respond(FIRST, P25DEF::ALGO_AES_128).empty());
+        CHECK(respond(FIRST) == std::vector<uint32_t>{ PEER_A });
+    }
+    SECTION("A new connection cannot inherit another session's pending request") {
+        auto retained = FNETestHooks::retainPeer(harness.traffic, PEER_A);
+        FNETestHooks::removePeer(harness.traffic, PEER_A);
+        FNETestHooks::addPeer(harness.traffic, PEER_A, network::NET_STAT_RUNNING, true);
+        CHECK(respond(FIRST).empty());
+    }
+    SECTION("An unanswered request expires and can be retried") {
+        FNETestHooks::expireTEKRequests(harness.traffic);
+        CHECK(respond(FIRST).empty());
+        request(PEER_A, FIRST);
+        CHECK(respond(FIRST) == std::vector<uint32_t>{ PEER_A });
+    }
 }
 
 TEST_CASE("FNE replicated peer snapshots are stable copies", "[fne][replication]")

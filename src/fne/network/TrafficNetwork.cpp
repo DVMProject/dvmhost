@@ -43,12 +43,12 @@ const uint32_t MAX_MISSED_ACL_UPDATES = 10U;
 const uint64_t PACKET_LATE_TIME = 250U; // 250ms
 
 const uint32_t FIXED_HA_UPDATE_INTERVAL = 30U; // 30s
+const std::chrono::seconds REPLICA_TEK_REQUEST_TIMEOUT(10);
 
 // ---------------------------------------------------------------------------
 //  Static Class Members
 // ---------------------------------------------------------------------------
 
-std::timed_mutex TrafficNetwork::s_keyQueueMutex;
 std::timed_mutex TrafficNetwork::s_kekKeyQueueMutex;
 
 std::array<std::mutex, PEER_STATE_LOCK_STRIPES> TrafficNetwork::s_peerStateLocks;
@@ -117,6 +117,7 @@ TrafficNetwork::TrafficNetwork(HostFNE* host, const std::string& address, uint16
     m_subscriberOperationProxyMutex(),
     m_subscriberOperationProxyNextId(1U),
     m_ccPeerMap(),
+    m_keyQueueMutex(),
     m_peerReplicaKeyQueue(),
     m_peerReplicaKEKKeyQueue(),
     m_globalAff(nullptr),
@@ -1084,6 +1085,8 @@ void TrafficNetwork::clock(uint32_t ms)
 
     m_maintainenceTimer.clock(ms);
     if (m_maintainenceTimer.isRunning() && m_maintainenceTimer.hasExpired()) {
+        expireTEKRequests(std::chrono::steady_clock::now());
+
         // check to see if any peers have been quiet (no ping) longer than allowed
         std::vector<uint32_t> peersToRemove = std::vector<uint32_t>();
         for (const auto& peer : peersSnapshot()) {
@@ -1319,6 +1322,11 @@ void TrafficNetwork::close()
     // stop metadata thread pool
     m_metadataUpdateThreadPool.stop();
     m_metadataUpdateThreadPool.wait();
+
+    {
+        std::lock_guard<std::mutex> lock(m_keyQueueMutex);
+        m_peerReplicaKeyQueue.clear();
+    }
 
     // scope is intentional
     {
@@ -3604,6 +3612,40 @@ bool TrafficNetwork::requestUpstreamUKEK(uint32_t rsi)
     return sent;
 }
 
+/* A retry refreshes the same request without displacing other keys for the peer. */
+
+bool TrafficNetwork::queueReplicaTEKRequest(const PeerConnectionPtr& connection, uint8_t algId, uint16_t kId)
+{
+    const uint32_t peerId = connection->id();
+    std::lock_guard<std::mutex> lock(m_keyQueueMutex);
+    if (findPeer(peerId) != connection)
+        return false;
+
+    m_peerReplicaKeyQueue[{ algId, kId }][peerId] = { connection, std::chrono::steady_clock::now() + REPLICA_TEK_REQUEST_TIMEOUT };
+    return true;
+}
+
+/* Remove stale requests even when the upstream FNE sends no response. */
+
+void TrafficNetwork::expireTEKRequests(std::chrono::steady_clock::time_point now)
+{
+    std::lock_guard<std::mutex> lock(m_keyQueueMutex);
+    for (auto it = m_peerReplicaKeyQueue.begin(); it != m_peerReplicaKeyQueue.end();) {
+        auto& requesters = it->second;
+        for (auto peer = requesters.begin(); peer != requesters.end();) {
+            if (peer->second.expiresAt <= now || peer->second.connection.expired())
+                peer = requesters.erase(peer);
+            else
+                ++peer;
+        }
+
+        if (requesters.empty())
+            it = m_peerReplicaKeyQueue.erase(it);
+        else
+            ++it;
+    }
+}
+
 /*
 ** Internal KMM Callback.
 */
@@ -3623,14 +3665,22 @@ void TrafficNetwork::processTEKResponse(p25::kmm::KeyItem* rspKi, uint8_t algId,
     if (m_p25OTARService != nullptr)
         m_p25OTARService->cacheUpstreamTEK(*rspKi, algId, keyLength);
 
-    s_keyQueueMutex.lock();
+    // Claim only this algorithm/KID pair. Do not hold the queue lock during peer writes.
+    TEKRequesters requesters;
+    {
+        std::lock_guard<std::mutex> lock(m_keyQueueMutex);
+        auto it = m_peerReplicaKeyQueue.find({ algId, rspKi->kId() });
+        if (it == m_peerReplicaKeyQueue.end())
+            return;
 
-    std::vector<uint32_t> peersToRemove;
-    for (auto entry : m_peerReplicaKeyQueue) {
-        uint16_t keyId = entry.second;
-        if (keyId == rspKi->kId() && algId > 0U) {
-            uint32_t peerId = entry.first;
+        requesters = std::move(it->second);
+        m_peerReplicaKeyQueue.erase(it);
+    }
 
+    for (const auto& entry : requesters) {
+        const uint32_t peerId = entry.first;
+        PeerConnectionPtr connection = entry.second.connection.lock();
+        if (connection != nullptr && entry.second.expiresAt > std::chrono::steady_clock::now()) {
             uint8_t key[P25DEF::MAX_ENC_KEY_LENGTH_BYTES];
             ::memset(key, 0x00U, P25DEF::MAX_ENC_KEY_LENGTH_BYTES);
             rspKi->getKey(key);
@@ -3665,18 +3715,14 @@ void TrafficNetwork::processTEKResponse(p25::kmm::KeyItem* rspKi, uint8_t algId,
 
             modifyKeyRsp.encode(buffer + 11U);
 
-            writePeer(peerId, m_peerId, { NET_FUNC::KEY_RSP, NET_SUBFUNC::NOP }, buffer, modifyKeyRsp.fullLength() + 11U,
-                RTP_END_OF_CALL_SEQ, createStreamId());
-
-            peersToRemove.push_back(peerId);
+            // Serialize with login so a reused peer ID cannot receive the previous session's reply.
+            std::lock_guard<std::mutex> peerGuard(getPeerStateLock(peerId));
+            if (findPeer(peerId) == connection && connection->connected()) {
+                writePeer(peerId, m_peerId, { NET_FUNC::KEY_RSP, NET_SUBFUNC::NOP }, buffer, modifyKeyRsp.fullLength() + 11U,
+                    RTP_END_OF_CALL_SEQ, createStreamId());
+            }
         }
     }
-
-    // remove peers who were sent keys
-    for (auto& peerId : peersToRemove)
-        m_peerReplicaKeyQueue.erase(peerId);
-
-    s_keyQueueMutex.unlock();
 }
 
 /* Helper to process a FNE KMM UKEK/LLA response. */

@@ -3469,6 +3469,12 @@ defined by the common P25 KMM codec; handlers must validate the full command len
 before decoding. A response can be returned directly to the requesting peer or
 forwarded through an eligible neighbor FNE.
 
+Each forwarded `KEY_REQ` requests one TEK. A peer may have several requests
+outstanding. The replica matches replies by algorithm ID and key ID, regardless
+of arrival order, and forwards each reply once to each waiting session. A retry
+refreshes that session's 10-second timeout for the same pair. Reconnecting with
+the same peer ID does not transfer pending requests to the new session.
+
 Subscriber operations use a fixed subscriber-operation envelope followed by an
 operation-specific body. The subfunction distinguishes result query, P25 subscriber
 status, and operation start. The response preserves the request stream ID so the
