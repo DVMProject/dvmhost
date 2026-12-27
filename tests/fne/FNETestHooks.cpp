@@ -200,6 +200,24 @@ void FNETestHooks::enableReplicaPeer(PeerNetwork& peer)
     peer.m_peerReplica = true;
 }
 
+/* Delivers a synthetic TEK without a live upstream master. */
+
+void FNETestHooks::deliverTEKResponse(TrafficNetwork& network, uint8_t algId, uint16_t kId)
+{
+    uint8_t data[P25DEF::MAX_ENC_KEY_LENGTH_BYTES] = {};
+    p25::kmm::KeyItem key;
+    key.kId(kId);
+    key.setKey(data, sizeof(data));
+    network.processTEKResponse(&key, algId, sizeof(data));
+}
+
+/* Simulates maintenance after the upstream reply deadline. */
+
+void FNETestHooks::expireTEKRequests(TrafficNetwork& network)
+{
+    network.expireTEKRequests(std::chrono::steady_clock::now() + std::chrono::minutes(1));
+}
+
 /* Delivers a packed subscriber operation proxy response. */
 
 void FNETestHooks::deliverSubscriberOperationProxyResponse(TrafficNetwork& network,

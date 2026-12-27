@@ -57,6 +57,9 @@
 
 #include <string>
 #include <cstdint>
+#include <chrono>
+#include <map>
+#include <utility>
 #include <unordered_map>
 #include <memory>
 #include <mutex>
@@ -479,8 +482,19 @@ namespace network
         std::mutex m_subscriberOperationProxyMutex;
         std::atomic<uint32_t> m_subscriberOperationProxyNextId;
         concurrent::shared_unordered_map<uint32_t, std::vector<uint32_t>> m_ccPeerMap;
-        static std::timed_mutex s_keyQueueMutex;
-        std::unordered_map<uint32_t, uint16_t> m_peerReplicaKeyQueue;
+
+        /**
+         * @brief Downstream session waiting for a forwarded TEK request.
+         * @ingroup fne_network
+         */
+        struct PendingTEKRequest {
+            std::weak_ptr<FNEPeerConnection> connection;     //!< Original requesting session.
+            std::chrono::steady_clock::time_point expiresAt; //!< Deadline for an upstream reply.
+        };
+        using TEKRequesters = std::unordered_map<uint32_t, PendingTEKRequest>;
+        std::mutex m_keyQueueMutex;
+        std::map<std::pair<uint8_t, uint16_t>, TEKRequesters> m_peerReplicaKeyQueue;
+
         static std::timed_mutex s_kekKeyQueueMutex;
         std::unordered_map<uint32_t, uint32_t> m_peerReplicaKEKKeyQueue; // value packs algId in high byte, and RSI in low 24 bits
 
@@ -1333,6 +1347,20 @@ namespace network
          */
         bool requestUpstreamUKEK(uint32_t rsi);
 
+        /**
+         * @brief Tracks one requester per session and algorithm/KID pair.
+         * @param connection Downstream session that passed the request policy checks.
+         * @param algId Requested algorithm ID.
+         * @param kId Requested key ID.
+         * @return True if the session is still current.
+         */
+        bool queueReplicaTEKRequest(const PeerConnectionPtr& connection, uint8_t algId, uint16_t kId);
+        /**
+         * @brief Drops unanswered TEK requests and disconnected requesters.
+         * @param now Current monotonic time.
+         */
+        void expireTEKRequests(std::chrono::steady_clock::time_point now);
+
         /*
         ** Internal KMM Callback.
         */
@@ -1340,7 +1368,6 @@ namespace network
         /**
          * @brief Helper to process a FNE KMM TEK response.
          * @param ki Key Item.
-         * @param algId Algorithm ID.
          * @param algId Algorithm ID.
          * @param keyLength Length of key in bytes.
          */
