@@ -18,6 +18,7 @@ file(GLOB dvmtests_SRC CONFIGURE_DEPENDS
     "tests/p25/*.cpp"
     "tests/nxdn/*.cpp"
     "tests/network/*.cpp"
+    "tests/patch/*.cpp"
     "tests/fne/*.h"
     "tests/fne/*.cpp"
 )

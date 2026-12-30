@@ -270,7 +270,7 @@ bool P25Network::writeLDU1(const uint8_t* ldu1, const p25::lc::LC& control, cons
     ::memcpy(buffer, REC6A, 16U);
     buffer[1U] = lsd.getLSD1();
     buffer[2U] = lsd.getLSD2();
-    ::memcpy(buffer + 5U, ldu1 + 204U, RAW_IMBE_LENGTH_BYTES);
+    ::memcpy(buffer + 4U, ldu1 + 204U, RAW_IMBE_LENGTH_BYTES); // this record carries its IMBE one byte earlier
 
     if (m_debug)
         Utils::dump(1U, "P25, P25Network::writeLDU1(), MMDVM Network $6A LDU1 Sent", buffer, 16U);
@@ -407,7 +407,7 @@ bool P25Network::writeLDU2(const uint8_t* ldu2, const p25::lc::LC& control, cons
     ::memcpy(buffer, REC73, 16U);
     buffer[1U] = lsd.getLSD1();
     buffer[2U] = lsd.getLSD2();
-    ::memcpy(buffer + 5U, ldu2 + 204U, RAW_IMBE_LENGTH_BYTES);
+    ::memcpy(buffer + 4U, ldu2 + 204U, RAW_IMBE_LENGTH_BYTES); // this record carries its IMBE one byte earlier
 
     if (m_debug)
         Utils::dump(1U, "P25, P25Network::writeLDU2(), MMDVM Network $73 LDU2 Sent", buffer, 16U);
