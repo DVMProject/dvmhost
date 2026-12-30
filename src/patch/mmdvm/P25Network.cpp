@@ -460,7 +460,9 @@ void P25Network::clock(uint32_t ms)
         if (!m_socket.write(txBuffer, length, m_addr, m_addrLen))
             LogError(LOG_NET, "MMDVM, failed to write paced P25 record");
 
-        m_txElapsed = 0U;
+        // carry the overshoot into the next interval, otherwise every late tick adds up and the
+        // transmit rate falls behind real time; whole missed intervals are dropped, not burst
+        m_txElapsed %= P25_FRAME_INTERVAL_MS;
     }
 
     uint8_t buffer[BUFFER_LENGTH];

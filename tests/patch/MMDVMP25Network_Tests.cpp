@@ -168,3 +168,55 @@ TEST_CASE("MMDVM P25 records carry every IMBE where MMDVMHost reads it", "[patch
 
     network.close();
 }
+
+TEST_CASE("MMDVM P25 record pacing does not fall behind on uneven ticks", "[patch][mmdvm-p25]")
+{
+    FakeP25Gateway gateway;
+    REQUIRE(gateway.port() != 0U);
+
+    mmdvm::P25Network network("127.0.0.1", gateway.port(), 0U, false);
+    REQUIRE(network.open());
+
+    uint8_t ldu[9U * 25U];
+    fillLDU(ldu, 0x00U);
+
+    p25::lc::LC control;
+    p25::data::LowSpeedData lsd;
+    REQUIRE(network.writeLDU1(ldu, control, lsd, false));
+    REQUIRE(network.writeLDU2(ldu, control, lsd, false));
+
+    // the first record goes out on the first tick, the other 17 need 17 * 20 = 340 ms;
+    // 3 ms ticks never land exactly on 20 ms, 114 of them cover 342 ms
+    for (uint32_t n = 0U; n < 113U; n++)
+        network.clock(3U);
+    CHECK(gateway.receiveAll().size() == 17U);
+
+    network.clock(3U);
+    CHECK(gateway.receiveAll().size() == 1U);
+
+    network.close();
+}
+
+TEST_CASE("MMDVM P25 record pacing does not burst after a stall", "[patch][mmdvm-p25]")
+{
+    FakeP25Gateway gateway;
+    REQUIRE(gateway.port() != 0U);
+
+    mmdvm::P25Network network("127.0.0.1", gateway.port(), 0U, false);
+    REQUIRE(network.open());
+
+    uint8_t ldu[9U * 25U];
+    fillLDU(ldu, 0x00U);
+
+    p25::lc::LC control;
+    p25::data::LowSpeedData lsd;
+    REQUIRE(network.writeLDU1(ldu, control, lsd, false));
+
+    network.clock(1U);
+    network.clock(100U);
+    for (uint32_t n = 0U; n < 10U; n++)
+        network.clock(1U);
+    CHECK(gateway.receiveAll().size() == 2U);
+
+    network.close();
+}
