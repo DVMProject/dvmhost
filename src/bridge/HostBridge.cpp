@@ -1146,8 +1146,8 @@ bool HostBridge::readParams()
     m_voxSampleLevel = systemConf["voxSampleLevel"].as<float>(30.0f);
     m_dropTimeMS = (uint16_t)systemConf["dropTimeMs"].as<uint32_t>(180U);
 
-    yaml::Node networkConf = m_conf["network"];
-    m_udpAudio = networkConf["udpAudio"].as<bool>(false);
+    // the P25 drop time override below depends on this, it must be read first
+    m_udpAudio = systemConf["udpAudio"].as<bool>(false);
 
     switch (m_txMode) {
     case TX_MODE_DMR:
@@ -1180,7 +1180,6 @@ bool HostBridge::readParams()
 
     m_localAudio = systemConf["localAudio"].as<bool>(true);
 
-    m_udpAudio = systemConf["udpAudio"].as<bool>(false);
     m_udpMetadata = systemConf["udpMetadata"].as<bool>(false);
     m_udpSendPort = (uint16_t)systemConf["udpSendPort"].as<uint32_t>(34001);
     m_udpSendAddress = systemConf["udpSendAddress"].as<std::string>();
